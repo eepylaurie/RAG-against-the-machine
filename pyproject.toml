@@ -1,0 +1,25 @@
+[project]
+name = "rag-against-the-machine"
+version = "0.1.0"
+description = "A RAG system that answers questions about the vLLM repository."
+readme = "README.md"
+requires-python = ">=3.10"
+dependencies = [
+    "pydantic>=2",
+    "fire",
+    "tqdm",
+    "rank-bm25",
+]
+
+[dependency-groups]
+dev = [
+    "flake8",
+    "mypy",
+    "pytest",
+]
+
+[tool.uv]
+package = false
+
+[tool.pytest.ini_options]
+pythonpath = ["."]
