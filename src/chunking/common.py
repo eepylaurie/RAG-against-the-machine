@@ -138,3 +138,19 @@ def drop_blank_spans(text: str, spans: list[Span]) -> list[Span]:
         if start < end and not text[start:end].isspace():
             kept.append(span)
     return kept
+
+
+def pack_spans(
+    text: str, pieces: list[Span], max_chunk_size: int
+) -> list[Span]:
+    validate_max_chunk_size(max_chunk_size)
+    small_pieces: list[Span] = []
+    previous_end = 0
+    for piece in pieces:
+        _validate_span_in_text(piece, len(text))
+        if piece[0] < previous_end:
+            raise ValueError(f"Piece {piece} overlaps or is out of order")
+        previous_end = piece[1]
+        small_pieces.extend(split_oversized(text, piece, max_chunk_size))
+    merged = merge_spans(small_pieces, max_chunk_size)
+    return drop_blank_spans(text, merged)

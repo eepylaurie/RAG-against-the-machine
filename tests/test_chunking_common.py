@@ -8,9 +8,11 @@ from src.chunking.common import (
     hard_split,
     line_start_offsets,
     merge_spans,
+    pack_spans,
     split_oversized,
     validate_max_chunk_size,
 )
+from tests.helpers import assert_valid_spans
 
 
 @pytest.mark.parametrize("size", [1, 2, 2000])
@@ -178,3 +180,57 @@ def test_drop_blank_spans_no_spans() -> None:
 def test_drop_blank_spans_rejects_span_outside_text() -> None:
     with pytest.raises(ValueError):
         drop_blank_spans("abc", [(0, 9)])
+
+
+def test_pack_spans_merges_small_pieces() -> None:
+    text = "aa\nbb\ncc\n"
+    assert pack_spans(text, [(0, 3), (3, 6), (6, 9)], 6) == [(0, 6), (6, 9)]
+
+
+def test_pack_spans_splits_then_merges() -> None:
+    text = "aaa\nbbb\nccc\nddd\n"
+    assert pack_spans(text, [(0, 16)], 8) == [(0, 8), (8, 16)]
+
+
+def test_pack_spans_drops_whitespace_only_spans() -> None:
+    text = "aaa\n   \n\n\n"
+    result = pack_spans(text, [(0, 4), (4, 10)], 4)
+    assert result == [(0, 4)]
+    assert_valid_spans(text, result, 4)
+
+
+def test_pack_spans_does_not_merge_across_dropped_blank_span() -> None:
+    text = "aaa   bbb"
+    result = pack_spans(text, [(0, 3), (3, 6), (6, 9)], 4)
+    assert result == [(0, 3), (6, 9)]
+
+
+def test_pack_spans_never_merges_across_a_gap() -> None:
+    text = "AAAA XXXX BBBB"
+    assert pack_spans(text, [(0, 4), (10, 14)], 100) == [(0, 4), (10, 14)]
+
+
+def test_pack_spans_long_whitespace_run_leaves_a_gap() -> None:
+    text = "aaaa" + " " * 10 + "bbbb"
+    result = pack_spans(text, [(0, 4), (4, 14), (14, 18)], 4)
+    assert result == [(0, 4), (14, 18)]
+    assert_valid_spans(text, result, 4)
+
+
+def test_pack_spans_empty_inputs() -> None:
+    assert pack_spans("", [], 5) == []
+    assert pack_spans("abc", [], 5) == []
+    assert pack_spans("  \n ", [(0, 4)], 2) == []
+
+
+def test_pack_spans_skips_empty_pieces() -> None:
+    assert pack_spans("abc", [(0, 3), (3, 3)], 5) == [(0, 3)]
+
+
+def test_pack_spans_validates_input() -> None:
+    with pytest.raises(ValueError, match="max_chunk_size"):
+        pack_spans("abc", [(0, 3)], 0)
+    with pytest.raises(ValueError):
+        pack_spans("abc", [(0, 9)], 5)
+    with pytest.raises(ValueError):
+        pack_spans("abcdef", [(0, 4), (3, 6)], 10)
