@@ -6,6 +6,7 @@ from src.chunking.common import (
     Span,
     hard_split,
     line_start_offsets,
+    merge_spans,
     validate_max_chunk_size,
 )
 
@@ -61,3 +62,35 @@ def test_hard_split_rejects_bad_input() -> None:
         hard_split((-1, 5), 3)
     with pytest.raises(ValueError):
         hard_split((5, 2), 3)
+
+
+@pytest.mark.parametrize(
+    ("pieces", "size", "expected"),
+    [
+        ([], 5, []),  # empty input
+        ([(0, 3)], 5, [(0, 3)]),  # single piece
+        ([(0, 2), (2, 4), (4, 6)], 4, [(0, 4), (4, 6)]),
+        ([(0, 2), (2, 4), (4, 6)], 6, [(0, 6)]),
+        ([(0, 2), (2, 4)], 4, [(0, 4)]),  # exactly at limit
+        ([(0, 2), (2, 5)], 4, [(0, 2), (2, 5)]),  # one character too many
+        ([(0, 2), (3, 5)], 10, [(0, 2), (3, 5)]),  # gap between pieces
+    ],
+)
+def test_merge_spans(
+    pieces: list[Span], size: int, expected: list[Span]
+) -> None:
+    assert merge_spans(pieces, size) == expected
+
+
+@pytest.mark.parametrize(
+    "pieces",
+    [
+        [(0, 9)],  # longer than limit
+        [(0, 3), (2, 4)],  # overlap
+        [(3, 5), (0, 2)],  # out of order
+        [(2, 2)],  # empty piece
+    ],
+)
+def test_merge_spans_rejects_bad_pieces(pieces: list[Span]) -> None:
+    with pytest.raises(ValueError):
+        merge_spans(pieces, 5)

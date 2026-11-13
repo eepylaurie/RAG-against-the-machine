@@ -31,3 +31,28 @@ def hard_split(span: Span, max_chunk_size: int) -> list[Span]:
         (cut, min(cut + max_chunk_size, end))
         for cut in range(start, end, max_chunk_size)
     ]
+
+
+def merge_spans(pieces: list[Span], max_chunk_size: int) -> list[Span]:
+    validate_max_chunk_size(max_chunk_size)
+    merged: list[Span] = []
+    previous_end = 0
+    for start, end in pieces:
+        if start < 0 or end <= start:
+            raise ValueError(f"Piece {(start, end)} is empty or invalid")
+        if end - start > max_chunk_size:
+            raise ValueError(
+                f"Piece {(start, end)} is longer than {max_chunk_size}"
+            )
+        if start < previous_end:
+            raise ValueError(
+                f"Piece {(start, end)} overlaps or is out of order"
+            )
+        previous_end = end
+        if merged and merged[-1][1] == start:
+            first_start = merged[-1][0]
+            if end - first_start <= max_chunk_size:
+                merged[-1] = (first_start, end)
+                continue
+        merged.append((start, end))
+    return merged
