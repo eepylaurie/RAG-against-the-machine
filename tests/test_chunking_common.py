@@ -1,5 +1,7 @@
 """Tests for src.chunking.common."""
 
+import random
+
 import pytest
 
 from src.chunking.common import (
@@ -13,6 +15,37 @@ from src.chunking.common import (
     validate_max_chunk_size,
 )
 from tests.helpers import assert_valid_spans
+
+SIZES = [1, 2, 3, 5, 10, 50, 2000]
+
+
+def test_checker_accepts_valid_spans_with_whitespace_gap() -> None:
+    assert_valid_spans("abc def", [(0, 3), (4, 7)], 3)
+
+
+def test_checker_accepts_no_spans_for_blank_text() -> None:
+    assert_valid_spans("", [], 5)
+    assert_valid_spans("  \n\t", [], 5)
+
+
+@pytest.mark.parametrize(
+    ("text", "spans", "max_size"),
+    [
+        ("abcdef", [(0, 6)], 3),
+        ("abcdef", [(0, 4), (3, 6)], 10),
+        ("abcdef", [(3, 6), (0, 3)], 10),
+        ("abc", [(0, 5)], 10),
+        ("abc", [(1, 1)], 10),
+        ("a   b", [(0, 1), (1, 4), (4, 5)], 10),
+        ("abc def", [(0, 3)], 10),
+        ("abc", [], 10),
+    ],
+)
+def test_checker_rejects_violations(
+    text: str, spans: list[Span], max_size: int
+) -> None:
+    with pytest.raises(AssertionError):
+        assert_valid_spans(text, spans, max_size)
 
 
 @pytest.mark.parametrize("size", [1, 2, 2000])
@@ -234,3 +267,75 @@ def test_pack_spans_validates_input() -> None:
         pack_spans("abc", [(0, 9)], 5)
     with pytest.raises(ValueError):
         pack_spans("abcdef", [(0, 4), (3, 6)], 10)
+
+
+SWEEP_TEXTS = [
+    "",
+    "   \n\n  \t ",
+    "single line, no newline",
+    "line one\nline two\n\nparagraph two\n",
+    "windows\r\nline\r\n\r\nendings\r\n",
+    "old mac\rline\r\rendings\r",
+    "caf\u00e9 \u00e8\u00e8\n\n"
+    "\u65e5\u672c\u8a9e\u306e\u30c6\u30ad\u30b9\u30c8\n",
+    "x" * 300,
+    "word " * 100,
+    "a\n" + "\n" * 40 + "b\n",
+    "form\x0cfeed and \u2028 separator \x85 text\n\nnext\n",
+]
+
+
+@pytest.mark.parametrize("text", SWEEP_TEXTS)
+@pytest.mark.parametrize("size", SIZES)
+def test_pack_spans_sweep_whole_text(text: str, size: int) -> None:
+    pieces = [(0, len(text))] if text else []
+    assert_valid_spans(text, pack_spans(text, pieces, size), size)
+
+
+@pytest.mark.parametrize("text", SWEEP_TEXTS)
+@pytest.mark.parametrize("size", SIZES)
+def test_pack_spans_sweep_line_pieces(text: str, size: int) -> None:
+    offsets = line_start_offsets(text)
+    pieces = list(zip(offsets, offsets[1:]))
+    assert_valid_spans(text, pack_spans(text, pieces, size), size)
+
+
+def _random_text(rng: random.Random) -> str:
+    alphabet = ["a", "b", " ", "\t", "\n", "\r", "\u00e9", "\x0c"]
+    return "".join(rng.choice(alphabet) for _ in range(rng.randint(0, 80)))
+
+
+def test_pack_spans_random_texts() -> None:
+    rng = random.Random(12345)
+    for _ in range(300):
+        text = _random_text(rng)
+        size = rng.choice([1, 2, 3, 7, 20])
+        count = min(4, len(text) + 1)
+        cuts = sorted(rng.sample(range(len(text) + 1), count))
+        edges = [0, *cuts, len(text)]
+        pieces = [(a, b) for a, b in zip(edges, edges[1:]) if a < b]
+        assert_valid_spans(text, pack_spans(text, pieces, size), size)
+
+
+def test_pack_spans_random_pieces_with_gaps() -> None:
+    rng = random.Random(7)
+    for _ in range(300):
+        text = _random_text(rng)
+        size = rng.choice([1, 2, 3, 7, 20])
+        pieces: list[Span] = []
+        position = rng.randint(0, 3)
+        while position < len(text):
+            end = min(len(text), position + rng.randint(1, 15))
+            pieces.append((position, end))
+            position = end + rng.randint(0, 3)
+        result = pack_spans(text, pieces, size)
+        inside_pieces = {i for a, b in pieces for i in range(a, b)}
+        inside_result = {i for a, b in result for i in range(a, b)}
+        assert inside_result <= inside_pieces
+        previous_end = 0
+        for start, end in result:
+            assert start >= previous_end and end - start <= size
+            assert not text[start:end].isspace()
+            previous_end = end
+        for i in inside_pieces - inside_result:
+            assert text[i].isspace()
