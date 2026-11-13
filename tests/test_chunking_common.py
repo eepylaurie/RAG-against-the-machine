@@ -4,9 +4,11 @@ import pytest
 
 from src.chunking.common import (
     Span,
+    drop_blank_spans,
     hard_split,
     line_start_offsets,
     merge_spans,
+    split_oversized,
     validate_max_chunk_size,
 )
 
@@ -94,3 +96,85 @@ def test_merge_spans(
 def test_merge_spans_rejects_bad_pieces(pieces: list[Span]) -> None:
     with pytest.raises(ValueError):
         merge_spans(pieces, 5)
+
+
+def test_split_oversized_returns_fitting_span_unchanged() -> None:
+    assert split_oversized("hello", (0, 5), 10) == [(0, 5)]
+
+
+def test_split_oversized_empty_span() -> None:
+    assert split_oversized("hello", (2, 2), 3) == []
+
+
+def test_split_oversized_cuts_at_blank_lines() -> None:
+    text = "aaaa\n\nbbbb\n\n\ncccc\n"
+    assert split_oversized(text, (0, 18), 7) == [(0, 6), (6, 13), (13, 18)]
+
+
+def test_split_oversized_leading_blank_lines_join_first_paragraph() -> None:
+    text = "\n\naaaa\n\nbbbb\n"
+    assert split_oversized(text, (0, 13), 8) == [(0, 8), (8, 13)]
+
+
+def test_split_oversized_falls_back_to_lines() -> None:
+    text = "aaa\nbbb\nccc\n"
+    assert split_oversized(text, (0, 12), 5) == [(0, 4), (4, 8), (8, 12)]
+
+
+def test_split_oversized_falls_back_to_character() -> None:
+    assert split_oversized("x" * 10, (0, 10), 4) == [(0, 4), (4, 8), (8, 10)]
+
+
+def test_split_oversized_uses_every_level() -> None:
+    text = "ab\n\nxxxxxxx\ncd\n"
+    assert split_oversized(text, (0, 15), 5) == [
+        (0, 4),
+        (4, 9),
+        (9, 12),
+        (12, 15),
+    ]
+
+
+def test_split_oversized_crlf() -> None:
+    text = "aaa\r\n\r\nbbb\r\n"
+    assert split_oversized(text, (0, 12), 8) == [(0, 7), (7, 12)]
+
+
+def test_split_oversized_non_ascii() -> None:
+    text = "\u00e9\u00e9\n\n\u00e8\u00e8\n"
+    assert split_oversized(text, (0, 7), 4) == [(0, 4), (4, 7)]
+
+
+def test_split_oversized_only_touches_its_span() -> None:
+    text = "XXXXXXXX\n\naaaa\n\nbbbb\n\nYYYYYYYY"
+    assert split_oversized(text, (10, 22), 7) == [(10, 16), (16, 22)]
+
+
+def test_split_oversized_rejects_span_outside_text() -> None:
+    with pytest.raises(ValueError):
+        split_oversized("abc", (0, 9), 2)
+
+
+def test_drop_blank_spans_removes_only_blank_spans() -> None:
+    assert drop_blank_spans("ab  cd", [(0, 2), (2, 4), (4, 6)]) == [
+        (0, 2),
+        (4, 6),
+    ]
+
+
+def test_drop_blank_spans_keeps_edge_whitespace() -> None:
+    assert drop_blank_spans(" ab ", [(0, 4)]) == [(0, 4)]
+
+
+def test_drop_blank_spans_unicode_whitespace_and_empty_spans() -> None:
+    text = "\u00a0\u2003ab"
+    assert drop_blank_spans(text, [(0, 2), (2, 2), (2, 4)]) == [(2, 4)]
+
+
+def test_drop_blank_spans_no_spans() -> None:
+    assert drop_blank_spans("abc", []) == []
+
+
+def test_drop_blank_spans_rejects_span_outside_text() -> None:
+    with pytest.raises(ValueError):
+        drop_blank_spans("abc", [(0, 9)])
