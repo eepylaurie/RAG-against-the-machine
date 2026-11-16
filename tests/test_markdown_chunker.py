@@ -172,3 +172,40 @@ def test_labels_cover_the_whole_text() -> None:
     assert lines[0].start == 0 and lines[-1].end == len(text)
     for previous, current in zip(lines, lines[1:]):
         assert previous.end == current.start
+
+
+def test_empty_text_gives_no_chunks() -> None:
+    assert run_chunker("", 100) == []
+
+
+@pytest.mark.parametrize("text", ["   ", "\n\n", "  \n\t\n", "\x0c\n"])
+def test_whitespace_only_text_gives_no_chunks(text: str) -> None:
+    assert run_chunker(text, 100) == []
+
+
+@pytest.mark.parametrize("size", [0, -1, -100])
+@pytest.mark.parametrize("text", ["", "# Title\n\nbody\n"])
+def test_invalid_size_is_rejected(text: str, size: int) -> None:
+    with pytest.raises(ValueError, match="max_chunk_size"):
+        chunk_markdown(text, size)
+
+
+@pytest.mark.parametrize("ending", LINE_ENDINGS)
+def test_short_file_is_one_chunk(ending: str) -> None:
+    text = with_ending("# Title\n\nSome text.\n", ending)
+    assert run_chunker(text, 2000) == [(0, len(text))]
+
+
+def test_short_file_without_trailing_newline() -> None:
+    text = "# Title\n\nSome text."
+    assert run_chunker(text, 2000) == [(0, len(text))]
+
+
+def test_file_without_headings_is_one_chunk_when_it_fits() -> None:
+    text = "Just some text.\n\nAnd a second paragraph.\n"
+    assert run_chunker(text, 2000) == [(0, len(text))]
+
+
+def test_heading_only_file() -> None:
+    text = "# Only a heading\n"
+    assert run_chunker(text, 2000) == [(0, len(text))]
