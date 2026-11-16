@@ -1,8 +1,6 @@
 import re
 from typing import Final, NamedTuple
 
-from numpy.char import isspace
-
 from src.chunking.common import (
     Span,
     line_start_offsets,
@@ -15,9 +13,9 @@ _KIND_BLANK: Final = "blank"
 _KIND_TEXT: Final = "text"
 _KIND_FENCE: Final = "fence"
 
-_FENCE_OPEN = re.compile(rf"^[ \t]*(`{3,}|~{3,})(.*)$")
-_FENCE_CLOSE = re.compile(rf"^[ \t]*(`{3,}|~{3,})[ \t]*$")
-_HEADING_PATTERN = re.compile(rf"^ {0,3}#{1,6}(?:[ \t]|$)")
+_FENCE_OPEN = re.compile(r"^[ \t]*(`{3,}|~{3,})(.*)$")
+_FENCE_CLOSE = re.compile(r"^[ \t]*(`{3,}|~{3,})[ \t]*$")
+_HEADING_PATTERN = re.compile(r"^ {0,3}#{1,6}(?:[ \t]|$)")
 
 
 class _Line(NamedTuple):
