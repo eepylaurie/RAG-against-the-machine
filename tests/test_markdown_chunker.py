@@ -302,3 +302,83 @@ def test_heading_indented_four_spaces_or_tab_is_not_a_heading(
     text = "# A\n\n" + "a" * 20 + "\n" + fake + "b" * 20 + "\n"
     cut = text.index(fake) + len(fake)
     assert run_chunker(text, 40) == [(0, cut), (cut, len(text))]
+
+
+def test_hash_lines_inside_a_fence_are_not_headings() -> None:
+    fence = "```bash\n# comment one\n# comment two\n```\n"
+    assert len(fence) == 40
+    text = "# A\n\n" + fence + "\n## B\n\nbody\n"
+    start = text.index("```bash")
+    spans = run_chunker(text, 40)
+    assert spans == [(0, start), (start, start + 40), (start + 40, len(text))]
+    assert_not_cut(spans, start, start + 40)
+
+
+def test_heading_after_an_unclosed_fence_is_not_detected() -> None:
+    text = "```\ncode\n# not a heading\n"
+    assert run_chunker(text, 2000) == [(0, len(text))]
+    assert kinds(text) == ["fence"] * 3
+
+
+def test_oversized_section_is_cut_at_blank_line_blocks() -> None:
+    text = (
+        "# T\n\n" + "a" * 30 + "\n\n" + "b" * 30 + "\n\n" + "c" * 30 + "\n"
+    )
+    cut = text.index("c" * 30)
+    assert run_chunker(text, 70) == [(0, cut), (cut, len(text))]
+
+
+def test_heading_stays_with_its_first_paragraph() -> None:
+    text = (
+        "# T\n\n" + "a" * 30 + "\n\n" + "b" * 30 + "\n\n" + "c" * 30 + "\n"
+    )
+    spans = run_chunker(text, 70)
+    assert text[spans[0][0]:spans[0][1]].startswith("# T\n\n" + "a" * 30)
+
+
+def test_heading_is_not_joined_when_the_pair_does_not_fit() -> None:
+    text = (
+        "# T\n\n" + "a" * 30 + "\n\n" + "b" * 30 + "\n\n" + "c" * 30 + "\n"
+    )
+    assert run_chunker(text, 35) == [(0, 5), (5, 37), (37, 69), (69, 100)]
+
+
+def test_heading_followed_by_several_blank_lines() -> None:
+    text = "# T\n\n\n\n" + "a" * 30 + "\n\n" + "b" * 30 + "\n"
+    cut = text.index("b" * 30)
+    assert run_chunker(text, 50) == [(0, cut), (cut, len(text))]
+
+
+def test_regression_heading_is_not_stranded_at_the_end_of_a_chunk() -> None:
+    section_x = (
+        "# X\n\n" + "a" * 60 + "\n\n" + "b" * 74 + "\n\n"
+    )
+    section_y = (
+        "## Y\n\n" + "c" * 49 + "\n\n" + "d" * 59 + "\n"
+    )
+    text = section_x + section_y
+    i_b = text.index("b" * 74)
+    i_y = text.index("## Y")
+    i_d = text.index("d" * 59)
+    spans = run_chunker(text, 100)
+    assert spans == [(0, i_b), (i_b, i_y), (i_y, i_d), (i_d, len(text))]
+    for start, end in spans:
+        assert not text[start:end].rstrip().endswith("## Y")
+    assert text[spans[2][0]:spans[2][1]].startswith("## Y\n\n" + "c" * 49)
+
+
+def test_oversized_paragraph_is_cut_by_lines() -> None:
+    text = "abcd\n" * 10
+    assert run_chunker(text, 12) == [
+        (0, 10), (10, 20), (20, 30), (30, 40), (40, 50),
+    ]
+
+
+def test_single_huge_line_is_cut_by_characters() -> None:
+    text = "x" * 25 + "\n"
+    assert run_chunker(text, 10) == [(0, 10), (10, 20), (20, 26)]
+
+
+def test_table_is_cut_between_rows() -> None:
+    text = "| a | b |\n" * 5
+    assert run_chunker(text, 25) == [(0, 20), (20, 40), (40, 50)]
