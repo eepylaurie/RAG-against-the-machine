@@ -209,3 +209,96 @@ def test_file_without_headings_is_one_chunk_when_it_fits() -> None:
 def test_heading_only_file() -> None:
     text = "# Only a heading\n"
     assert run_chunker(text, 2000) == [(0, len(text))]
+
+
+def make_section(title: str, char: str) -> str:
+    return f"# {title}\n\n" + char * 20 + "\n\n"
+
+
+@pytest.mark.parametrize("ending", LINE_ENDINGS)
+def test_sections_that_do_not_fit_together_split_at_headings(
+    ending: str,
+) -> None:
+    text = with_ending(
+        make_section("A", "a")
+        + make_section("B", "b")
+        + make_section("C", "c"),
+        ending,
+    )
+    i_b, i_c = text.index("# B"), text.index("# C")
+    size = max(i_b, i_c - i_b, len(text) - i_c)
+    assert run_chunker(text, size) == [(0, i_b), (i_b, i_c), (i_c, len(text))]
+
+
+@pytest.mark.parametrize("ending", LINE_ENDINGS)
+def test_small_sections_are_merged(ending: str) -> None:
+    text = with_ending(
+        make_section("A", "a")
+        + make_section("B", "b")
+        + make_section("C", "c"),
+        ending,
+    )
+    i_c = text.index("# C")
+    assert run_chunker(text, i_c) == [(0, i_c), (i_c, len(text))]
+    assert run_chunker(text, len(text)) == [(0, len(text))]
+
+
+def test_every_split_chunk_starts_with_its_heading() -> None:
+    text = (
+        make_section("A", "a")
+        + make_section("B", "b")
+        + make_section("C", "c")
+    )
+    spans = run_chunker(text, 30)
+    assert len(spans) == 3
+    assert [text[start:start + 2] for start, _ in spans] == ["# "] * 3
+
+
+@pytest.mark.parametrize("level", [1, 2, 3, 4, 5, 6])
+def test_heading_levels(level: int) -> None:
+    text = "intro text here\n\n" + "#" * level + " Head\n\nbody body\n"
+    cut = text.index("#")
+    size = max(cut, len(text) - cut)
+    assert run_chunker(text, size) == [(0, cut), (cut, len(text))]
+
+
+def test_consecutive_headings_are_separate_sections() -> None:
+    text = "# A\n## B\n### C\n"
+    assert run_chunker(text, 2000) == [(0, len(text))]
+    assert run_chunker(text, 8) == [(0, 4), (4, 9), (9, 15)]
+
+
+def test_preamble_before_the_first_heading() -> None:
+    text = "intro text here\n\n# A\n\nbody\n"
+    cut = text.index("# A")
+    size = max(cut, len(text) - cut)
+    assert run_chunker(text, size) == [(0, cut), (cut, len(text))]
+
+
+def test_leading_blank_lines_may_be_left_out() -> None:
+    text = "\n\n# A\n\ntext\n"
+    assert run_chunker(text, len(text)) == [(0, len(text))]
+    assert run_chunker(text, len(text) - 2) == [(2, len(text))]
+
+
+@pytest.mark.parametrize(
+    "indent",
+    [" ", "   "],
+)
+def test_indented_heading_up_to_three_spaces_is_a_heading(
+    indent: str,
+) -> None:
+    fake = indent + "# fake\n"
+    text = "# A\n\n" + "a" * 20 + "\n" + fake + "b" * 20 + "\n"
+    cut = text.index(fake)
+    assert run_chunker(text, 40) == [(0, cut), (cut, len(text))]
+
+
+@pytest.mark.parametrize("indent", ["    ", "\t"])
+def test_heading_indented_four_spaces_or_tab_is_not_a_heading(
+    indent: str,
+) -> None:
+    fake = indent + "# fake\n"
+    text = "# A\n\n" + "a" * 20 + "\n" + fake + "b" * 20 + "\n"
+    cut = text.index(fake) + len(fake)
+    assert run_chunker(text, 40) == [(0, cut), (cut, len(text))]
