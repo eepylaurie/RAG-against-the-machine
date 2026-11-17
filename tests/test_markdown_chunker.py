@@ -2,7 +2,7 @@
 
 import pytest
 
-from src.chunking.common import Span
+from src.chunking.common import Span, line_start_offsets
 from src.chunking.markdown_chunker import _label_lines, chunk_markdown
 from tests.helpers import assert_valid_spans
 
@@ -382,3 +382,109 @@ def test_single_huge_line_is_cut_by_characters() -> None:
 def test_table_is_cut_between_rows() -> None:
     text = "| a | b |\n" * 5
     assert run_chunker(text, 25) == [(0, 20), (20, 40), (40, 50)]
+
+
+@pytest.mark.parametrize("size", [51, 60, 100, 110, 150])
+def test_fitting_fence_is_never_cut_in_an_oversized_section(
+    size: int,
+) -> None:
+    text = "# T\n" + "i" * 50 + "\n" + FENCE_51 + "o" * 50 + "\n"
+    start = text.index("```")
+    spans = run_chunker(text, size)
+    assert_not_cut(spans, start, start + len(FENCE_51))
+
+
+def test_fitting_fence_exact_chunks() -> None:
+    text = "# T\n" + "i" * 50 + "\n" + FENCE_51 + "o" * 50 + "\n"
+    assert run_chunker(text, 100) == [(0, 55), (55, 106), (106, 157)]
+    assert run_chunker(text, 110) == [(0, 106), (106, 157)]
+
+
+def test_fence_of_exactly_the_limit_is_one_chunk() -> None:
+    assert len(FENCE_51) == 51
+    assert run_chunker(FENCE_51, 51) == [(0, 51)]
+
+
+def test_fence_one_over_the_limit_is_cut_at_line_boundaries() -> None:
+    assert run_chunker(FENCE_51, 50) == [(0, 47), (47, 51)]
+
+
+def test_oversized_fence_is_cut_only_at_line_starts_and_packed_full() -> None:
+    lines = ["```\n"]
+    for number in range(1, 31):
+        lines.append("\n" if number % 5 == 0 else f"line {number:02d} ----\n")
+    lines.append("```\n")
+    text = "".join(lines)
+    size = 70
+    spans = run_chunker(text, size)
+    line_starts = set(line_start_offsets(text))
+    assert len(spans) > 2
+    for (previous_start, previous_end), (start, end) in zip(spans, spans[1:]):
+        assert previous_end == start  # no whitespace was dropped here
+        assert start in line_starts
+        first_line_length = text.index("\n", start) - start + 1
+        assert previous_end - previous_start + first_line_length > size
+
+
+def test_long_line_inside_an_oversized_fence_gets_character_cuts() -> None:
+    text = "```\n" + "y" * 100 + "\nshort\n```\n"
+    assert run_chunker(text, 30) == [
+        (0, 4), (4, 34), (34, 64), (64, 94), (94, 115),
+    ]
+
+
+def test_fence_is_judged_without_its_trailing_blank_lines() -> None:
+    assert len(FENCE_49) == 49
+    text = FENCE_49 + "\n\n\n" + "t" * 30 + "\n"
+    spans = run_chunker(text, 50)
+    assert spans == [(0, 49), (49, len(text))]
+    assert_not_cut(spans, 0, 49)
+
+
+def test_unclosed_oversized_fence_is_cut_at_line_starts() -> None:
+    text = "```\n" + "# not heading\n" * 10
+    spans = run_chunker(text, 40)
+    line_starts = set(line_start_offsets(text))
+    assert len(spans) > 1
+    assert all(start in line_starts for start, _ in spans)
+
+
+@pytest.mark.parametrize("size", [31, 40, 62, 70])
+def test_two_back_to_back_fences_stay_whole(size: int) -> None:
+    text = "i" * 20 + "\n" + FENCE_31 + FENCE_31 + "o" * 20 + "\n"
+    first = text.index("```")
+    spans = run_chunker(text, size)
+    assert_not_cut(spans, first, first + 31)
+    assert_not_cut(spans, first + 31, first + 62)
+
+
+def test_fence_directly_after_text_without_blank_line() -> None:
+    text = "# T\n\n" + "p" * 30 + "\n" + FENCE_31 + "q" * 30 + "\n"
+    start = text.index("```")
+    spans = run_chunker(text, 40)
+    assert_not_cut(spans, start, start + 31)
+
+
+def test_heading_is_joined_with_a_fitting_fence() -> None:
+    fence = "```bash\nrun --a\n\nrun --b\n```\n"
+    assert len(fence) == 29
+    text = "## Usage\n\n" + fence + "\n" + "p" * 100 + "\n"
+    cut = text.index("p" * 100)
+    spans = run_chunker(text, 120)
+    assert spans == [(0, cut), (cut, len(text))]
+    assert text[:cut].startswith("## Usage\n\n```bash")
+
+
+def test_heading_is_not_joined_when_that_would_not_fit_the_fence() -> None:
+    fence = "```bash\nrun --a\n\nrun --b\n```\n"
+    text = "## Usage\n\n" + fence + "\n" + "p" * 100 + "\n"
+    start = text.index("```bash")
+    spans = run_chunker(text, 35)
+    assert spans[0] == (0, start)
+    assert_not_cut(spans, start, start + len(fence))
+    assert spans == [(0, 10), (10, 40), (40, 75), (75, 110), (110, 141)]
+
+
+def test_oversized_first_block_after_a_heading_stays_valid() -> None:
+    text = "# T\n\n" + "w" * 60 + "\n\nmore\n"
+    assert run_chunker(text, 20)
