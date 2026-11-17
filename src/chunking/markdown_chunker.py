@@ -1,3 +1,7 @@
+"""Split Markdown and plain text into chunks while preserving
+source offsets.
+"""
+
 import re
 from typing import Final, NamedTuple
 
@@ -19,6 +23,15 @@ _HEADING_PATTERN = re.compile(r"^ {0,3}#{1,6}(?:[ \t]|$)")
 
 
 class _Line(NamedTuple):
+    """Represent a source line with its offsets and classification.
+
+    Attributes:
+        start: Starting character index of the line.
+        end: Ending character index of the line (exclusive).
+        kind: Classification of the line (heading, blank, text, or fence).
+        fence_id: Identifier of the fenced code block, or -1 if not in a fence.
+    """
+
     start: int
     end: int
     kind: str
@@ -26,6 +39,7 @@ class _Line(NamedTuple):
 
 
 def _strip_line_break(line: str) -> str:
+    """Remove one trailing line ending from a line."""
     if line.endswith("\r\n"):
         return line[:-2]
     if line.endswith(("\n", "\r")):
@@ -34,6 +48,15 @@ def _strip_line_break(line: str) -> str:
 
 
 def _fence_opening(body: str) -> tuple[str, int] | None:
+    """Identify a valid fenced code block opening line.
+
+    Args:
+        body: Line content without its trailing line ending.
+
+    Returns:
+        A tuple containing the fence marker and its length, or None if
+        the line does not open a valid fence.
+    """
     match = _FENCE_OPEN.match(body)
     if match is None:
         return None
@@ -44,6 +67,15 @@ def _fence_opening(body: str) -> tuple[str, int] | None:
 
 
 def _closes_fence(body: str, fence: tuple[str, int]) -> bool:
+    """Check whether a line closes an existing fenced code block.
+
+    Args:
+        body: Line content without its trailing line ending.
+        fence: Opening fence marker and its length.
+
+    Returns:
+        True if the line closes the fence, otherwise False.
+    """
     match = _FENCE_CLOSE.match(body)
     if match is None:
         return False
@@ -52,6 +84,17 @@ def _closes_fence(body: str, fence: tuple[str, int]) -> bool:
 
 
 def _label_lines(text: str) -> list[_Line]:
+    """Classify source lines while preserving their original offsets.
+
+    Fenced code blocks are identified before headings so that Markdown
+    syntax inside a fence is treated as code rather than document structure.
+
+    Args:
+        text: Complete source text.
+
+    Returns:
+        A list of classified lines with their character offsets.
+    """
     lines: list[_Line] = []
     open_fence: tuple[str, int] | None = None
     fence_id = -1
@@ -79,10 +122,12 @@ def _label_lines(text: str) -> list[_Line]:
 
 
 def _span_of(lines: list[_Line]) -> Span:
+    """Return the span covering the first through the last line."""
     return (lines[0].start, lines[-1].end)
 
 
 def _split_sections(lines: list[_Line]) -> list[list[_Line]]:
+    """Divide lines into sections, starting a new section at each heading."""
     sections: list[list[_Line]] = []
     current: list[_Line] = []
     for line in lines:
@@ -96,6 +141,7 @@ def _split_sections(lines: list[_Line]) -> list[list[_Line]]:
 
 
 def _group_runs(lines: list[_Line]) -> list[list[_Line]]:
+    """Group consecutive lines with the same kind and fence identifier."""
     runs: list[list[_Line]] = []
     for line in lines:
         previous = runs[-1][0] if runs else None
@@ -111,6 +157,10 @@ def _group_runs(lines: list[_Line]) -> list[list[_Line]]:
 
 
 def _run_pieces(run: list[_Line], max_chunk_size: int) -> list[Span]:
+    """Convert a run of lines into spans within the chunk size limit.
+
+    Oversized fenced code blocks are divided into individual line spans.
+    """
     start, end = _span_of(run)
     if run[0].kind == _KIND_FENCE and end - start > max_chunk_size:
         return [(line.start, line.end) for line in run]
@@ -118,6 +168,11 @@ def _run_pieces(run: list[_Line], max_chunk_size: int) -> list[Span]:
 
 
 def _section_pieces(section: list[_Line], max_chunk_size: int) -> list[Span]:
+    """Divide a section into pieces without exceeding the size limit.
+
+    Heading are joined with their following content when possible.
+    Fence code blocks are kept intact when they fit within the limit.
+    """
     start, end = _span_of(section)
     if end - start <= max_chunk_size:
         return [(start, end)]
@@ -143,6 +198,22 @@ def _section_pieces(section: list[_Line], max_chunk_size: int) -> list[Span]:
 
 
 def chunk_markdown(text: str, max_chunk_size: int) -> list[Span]:
+    """Split Markdown or plain text into chunks while preserving
+    source offsets.
+
+    Sections are separated at headings. Fitting fenced code blocks are
+    kept intact, while oversized content is divided into smaller pieces.
+
+    Args:
+        text: Complete source text to chunk.
+        max_chunk_size: Maximum allowed number of characters per chunk.
+
+    Returns:
+        A list of non-empty spans identifying chunks in the original text.
+
+    Raises:
+        ValueError: If max_chunk_size is less than 1.
+    """
     validate_max_chunk_size(max_chunk_size)
     pieces: list[Span] = []
     for section in _split_sections(_label_lines(text)):

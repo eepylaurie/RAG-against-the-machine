@@ -1,5 +1,3 @@
-"""Tests for src.chunking.chunk."""
-
 import pytest
 
 import src.chunking as chunking

@@ -1,5 +1,3 @@
-"""Tests for src.chunking.markdown_chunker."""
-
 import random
 
 import pytest
@@ -11,11 +9,8 @@ from tests.helpers import assert_valid_spans
 LINE_ENDINGS = ["\n", "\r\n", "\r"]
 SIZES = [1, 2, 3, 5, 10, 50, 2000]
 
-# A fenced block of 51 characters with a blank line inside it.
 FENCE_51 = "```\n" + "z" * 20 + "\n\n" + "z" * 20 + "\n```\n"
-# A fenced block of 49 characters with a blank line inside it.
 FENCE_49 = "```\n" + "w" * 19 + "\n\n" + "w" * 19 + "\n```\n"
-# A fenced block of 31 characters with a blank line inside it.
 FENCE_31 = "```\n" + "k" * 10 + "\n\n" + "k" * 10 + "\n```\n"
 
 
@@ -323,25 +318,19 @@ def test_heading_after_an_unclosed_fence_is_not_detected() -> None:
 
 
 def test_oversized_section_is_cut_at_blank_line_blocks() -> None:
-    text = (
-        "# T\n\n" + "a" * 30 + "\n\n" + "b" * 30 + "\n\n" + "c" * 30 + "\n"
-    )
+    text = "# T\n\n" + "a" * 30 + "\n\n" + "b" * 30 + "\n\n" + "c" * 30 + "\n"
     cut = text.index("c" * 30)
     assert run_chunker(text, 70) == [(0, cut), (cut, len(text))]
 
 
 def test_heading_stays_with_its_first_paragraph() -> None:
-    text = (
-        "# T\n\n" + "a" * 30 + "\n\n" + "b" * 30 + "\n\n" + "c" * 30 + "\n"
-    )
+    text = "# T\n\n" + "a" * 30 + "\n\n" + "b" * 30 + "\n\n" + "c" * 30 + "\n"
     spans = run_chunker(text, 70)
     assert text[spans[0][0]:spans[0][1]].startswith("# T\n\n" + "a" * 30)
 
 
 def test_heading_is_not_joined_when_the_pair_does_not_fit() -> None:
-    text = (
-        "# T\n\n" + "a" * 30 + "\n\n" + "b" * 30 + "\n\n" + "c" * 30 + "\n"
-    )
+    text = "# T\n\n" + "a" * 30 + "\n\n" + "b" * 30 + "\n\n" + "c" * 30 + "\n"
     assert run_chunker(text, 35) == [(0, 5), (5, 37), (37, 69), (69, 100)]
 
 
@@ -352,12 +341,8 @@ def test_heading_followed_by_several_blank_lines() -> None:
 
 
 def test_regression_heading_is_not_stranded_at_the_end_of_a_chunk() -> None:
-    section_x = (
-        "# X\n\n" + "a" * 60 + "\n\n" + "b" * 74 + "\n\n"
-    )
-    section_y = (
-        "## Y\n\n" + "c" * 49 + "\n\n" + "d" * 59 + "\n"
-    )
+    section_x = "# X\n\n" + "a" * 60 + "\n\n" + "b" * 74 + "\n\n"
+    section_y = "## Y\n\n" + "c" * 49 + "\n\n" + "d" * 59 + "\n"
     text = section_x + section_y
     i_b = text.index("b" * 74)
     i_y = text.index("## Y")
@@ -372,7 +357,11 @@ def test_regression_heading_is_not_stranded_at_the_end_of_a_chunk() -> None:
 def test_oversized_paragraph_is_cut_by_lines() -> None:
     text = "abcd\n" * 10
     assert run_chunker(text, 12) == [
-        (0, 10), (10, 20), (20, 30), (30, 40), (40, 50),
+        (0, 10),
+        (10, 20),
+        (20, 30),
+        (30, 40),
+        (40, 50),
     ]
 
 
@@ -431,7 +420,11 @@ def test_oversized_fence_is_cut_only_at_line_starts_and_packed_full() -> None:
 def test_long_line_inside_an_oversized_fence_gets_character_cuts() -> None:
     text = "```\n" + "y" * 100 + "\nshort\n```\n"
     assert run_chunker(text, 30) == [
-        (0, 4), (4, 34), (34, 64), (64, 94), (94, 115),
+        (0, 4),
+        (4, 34),
+        (34, 64),
+        (64, 94),
+        (94, 115),
     ]
 
 
@@ -494,13 +487,12 @@ def test_oversized_first_block_after_a_heading_stays_valid() -> None:
 
 @pytest.mark.parametrize("ending", LINE_ENDINGS)
 def test_offsets_are_exact_slices_for_all_line_endings(ending: str) -> None:
-    text = with_ending(
-        make_section("A", "a") + make_section("B", "b"), ending
-    )
+    text = with_ending(make_section("A", "a") + make_section("B", "b"), ending)
     cut = text.index("# B")
     spans = run_chunker(text, max(cut, len(text) - cut))
     assert [text[start:end] for start, end in spans] == [
-        text[:cut], text[cut:],
+        text[:cut],
+        text[cut:],
     ]
 
 
@@ -543,12 +535,8 @@ MKDOCS_SAMPLE = (
     "---\ntitle: Example\n---\n\n"
     "# Quantization\n\n"
     "Intro paragraph about quantization.\n\n"
-    "!!! note\n    Some admonition text.\n\n"
-    + BASH_FENCE
-    + "\n## Usage\n\n"
-    "1. First step:\n\n"
-    + PYTHON_FENCE
-    + "\n2. Second step.\n\n"
+    "!!! note\n    Some admonition text.\n\n" + BASH_FENCE + "\n## Usage\n\n"
+    "1. First step:\n\n" + PYTHON_FENCE + "\n2. Second step.\n\n"
     "| a | b |\n|---|---|\n| 1 | 2 |\n\n"
     + TILDE_FENCE
     + "\n## Notes\n\nClosing words.\n"

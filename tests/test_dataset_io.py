@@ -1,5 +1,3 @@
-"""Tests for src.dataset_io."""
-
 import json
 from pathlib import Path
 

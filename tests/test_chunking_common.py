@@ -1,5 +1,3 @@
-"""Tests for src.chunking.common."""
-
 import random
 
 import pytest
