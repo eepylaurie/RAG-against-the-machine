@@ -1,5 +1,7 @@
 """Tests for src.chunking.markdown_chunker."""
 
+import random
+
 import pytest
 
 from src.chunking.common import Span, line_start_offsets
@@ -488,3 +490,157 @@ def test_heading_is_not_joined_when_that_would_not_fit_the_fence() -> None:
 def test_oversized_first_block_after_a_heading_stays_valid() -> None:
     text = "# T\n\n" + "w" * 60 + "\n\nmore\n"
     assert run_chunker(text, 20)
+
+
+@pytest.mark.parametrize("ending", LINE_ENDINGS)
+def test_offsets_are_exact_slices_for_all_line_endings(ending: str) -> None:
+    text = with_ending(
+        make_section("A", "a") + make_section("B", "b"), ending
+    )
+    cut = text.index("# B")
+    spans = run_chunker(text, max(cut, len(text) - cut))
+    assert [text[start:end] for start, end in spans] == [
+        text[:cut], text[cut:],
+    ]
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "# Caf\u00e9\n\nna\u00efve text \u00e9\n\n## \u00dcn\u00ef\n\ntext\n",
+        "# \U0001f600 smile\n\ntext \U0001f600\n\n## Second\n\nbody\n",
+        "# \u65e5\u672c\u8a9e\n\n\u30c6\u30ad\u30b9\u30c8\n\n"
+        "## \u7d42\n\n\u3067\n",
+    ],
+)
+def test_non_ascii_offsets_count_characters(text: str) -> None:
+    cut = text.index("\n## ") + 1
+    spans = run_chunker(text, max(cut, len(text) - cut))
+    assert spans == [(0, cut), (cut, len(text))]
+    assert text[spans[1][0]:].startswith("## ")
+
+
+BASH_FENCE = (
+    "    ```bash\n"
+    "    # install the package\n"
+    "    pip install example\n"
+    "\n"
+    "    # run it\n"
+    "    example --flag\n"
+    "    ```\n"
+)
+PYTHON_FENCE = (
+    "    ```python\n"
+    "    import example\n"
+    "\n"
+    "    # not a heading\n"
+    "    example.run()\n"
+    "    ```\n"
+)
+TILDE_FENCE = "~~~text\n# tilde fence\n\nsecond line\n~~~\n"
+
+MKDOCS_SAMPLE = (
+    "---\ntitle: Example\n---\n\n"
+    "# Quantization\n\n"
+    "Intro paragraph about quantization.\n\n"
+    "!!! note\n    Some admonition text.\n\n"
+    + BASH_FENCE
+    + "\n## Usage\n\n"
+    "1. First step:\n\n"
+    + PYTHON_FENCE
+    + "\n2. Second step.\n\n"
+    "| a | b |\n|---|---|\n| 1 | 2 |\n\n"
+    + TILDE_FENCE
+    + "\n## Notes\n\nClosing words.\n"
+)
+
+PLAIN_TEXTS = [
+    "# pinned requirements\nnumpy\n# another comment\nscipy>=1.0\n",
+    "plain text without any structure at all " * 20,
+    "first paragraph\n\nsecond paragraph\n\n\n\nthird paragraph\n",
+    "x" * 300 + "\n",
+    "line\r\n" * 40,
+]
+
+
+@pytest.mark.parametrize("size", SIZES)
+def test_mkdocs_sample_keeps_fitting_fences_whole(size: int) -> None:
+    spans = run_chunker(MKDOCS_SAMPLE, size)
+    for fence in (BASH_FENCE, PYTHON_FENCE, TILDE_FENCE):
+        if len(fence) <= size:
+            start = MKDOCS_SAMPLE.index(fence)
+            assert_not_cut(spans, start, start + len(fence))
+    if size >= len(MKDOCS_SAMPLE):
+        assert spans == [(0, len(MKDOCS_SAMPLE))]
+
+
+@pytest.mark.parametrize("text", PLAIN_TEXTS)
+@pytest.mark.parametrize("size", SIZES)
+def test_plain_texts_stay_valid(text: str, size: int) -> None:
+    run_chunker(text, size)
+
+
+WORDS = ["alpha", "beta", "gamma", "delta", "epsilon", "zeta"]
+
+
+def random_fence(rng: random.Random, ending: str) -> str:
+    char = rng.choice(["`", "~"])
+    length = rng.choice([3, 3, 4])
+    marker = char * length
+    info = rng.choice(["", "python", " sh"])
+    body_choices = ["", "  ", "# comment", "    # indented", "code line"]
+    if length == 4:
+        body_choices.append(marker[:3])
+    lines = [rng.choice(["", "  ", "    ", "\t"]) + marker + info]
+    for _ in range(rng.randint(0, 6)):
+        lines.append(rng.choice(body_choices + ["x" * rng.randint(1, 30)]))
+    lines.append(rng.choice(["", "  "]) + marker + rng.choice(["", " "]))
+    return "".join(line + ending for line in lines)
+
+
+def random_document(
+    rng: random.Random,
+) -> tuple[str, list[Span], list[Span]]:
+    ending = rng.choice(LINE_ENDINGS)
+    text = ""
+    fences: list[Span] = []
+    heading_starts: list[int] = []
+    for _ in range(rng.randint(1, 12)):
+        kind = rng.choice(["heading", "paragraph", "blank", "fence"])
+        if kind == "heading":
+            heading_starts.append(len(text))
+            hashes = "#" * rng.randint(1, 6)
+            text += hashes + " " + rng.choice(WORDS) + ending
+        elif kind == "paragraph":
+            for _ in range(rng.randint(1, 3)):
+                words = rng.choices(WORDS, k=rng.randint(1, 6))
+                text += " ".join(words) + ending
+        elif kind == "blank":
+            for _ in range(rng.randint(1, 3)):
+                text += rng.choice(["", " ", "\t"]) + ending
+        else:
+            block = random_fence(rng, ending)
+            fences.append((len(text), len(text) + len(block)))
+            text += block
+    cuts = sorted({0, *heading_starts, len(text)})
+    return text, fences, list(zip(cuts, cuts[1:]))
+
+
+def test_random_documents_keep_fitting_fences_and_sections_whole() -> None:
+    rng = random.Random(2024)
+    for _ in range(400):
+        text, fences, sections = random_document(rng)
+        size = rng.choice([1, 2, 3, 5, 8, 13, 20, 40, 80, 200])
+        spans = run_chunker(text, size)
+        for start, end in fences + sections:
+            if end - start <= size:
+                assert_not_cut(spans, start, end)
+        if text.strip() and size >= len(text):
+            assert spans == [(0, len(text))]
+
+
+def test_random_documents_agree_with_the_labels() -> None:
+    rng = random.Random(99)
+    for _ in range(200):
+        text, fences, _ = random_document(rng)
+        assert fence_extents(text) == fences
