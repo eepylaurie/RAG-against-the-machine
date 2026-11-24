@@ -3,6 +3,9 @@ import ast
 import pytest
 
 from src.chunking.python_chunker import (
+    _definition_children,
+    _definition_header_end,
+    _is_definition,
     _line_span,
     _parse_module,
     _sibling_pieces,
@@ -159,3 +162,153 @@ def test_sibling_pieces_keeps_blank_lines_between_statements_separate() -> (
         "\n\n",
         "second = 2\n",
     ]
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        "def example():\n    pass\n",
+        "async def example():\n    pass\n",
+        "class Example:\n    pass\n",
+    ],
+)
+def test_is_definition_accepts_functions_and_classes(source: str) -> None:
+    module = ast.parse(source)
+
+    assert _is_definition(module.body[0])
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        "value = 42\n",
+        "if True:\n    pass\n",
+        "for item in items:\n    pass\n",
+    ],
+)
+def test_is_definition_rejects_other_statements(source: str) -> None:
+    module = ast.parse(source)
+
+    assert not _is_definition(module.body[0])
+
+
+def test_definition_header_end_includes_function_docstring() -> None:
+    source = (
+        "def example():\n"
+        '    """Function documentation."""\n'
+        "    return 42\n"
+    )
+    module = ast.parse(source)
+    statement = module.body[0]
+
+    assert isinstance(
+        statement,
+        (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef),
+    )
+    assert _definition_header_end(statement) == 2
+
+
+def test_definition_header_end_includes_class_docstring() -> None:
+    source = "class Example:\n" '    """Class documentation."""\n' "    pass\n"
+    module = ast.parse(source)
+    statement = module.body[0]
+
+    assert isinstance(
+        statement,
+        (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef),
+    )
+    assert _definition_header_end(statement) == 2
+
+
+def test_definition_header_end_excludes_body_without_docstring() -> None:
+    source = "def example():\n" "    value = 42\n" "    return value\n"
+    module = ast.parse(source)
+    statement = module.body[0]
+
+    assert isinstance(
+        statement,
+        (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef),
+    )
+    assert _definition_header_end(statement) == 1
+
+
+def test_definition_header_end_includes_async_function_docstring() -> None:
+    source = (
+        "async def example():\n"
+        '    """Async function documentation."""\n'
+        "    await perform_task()\n"
+    )
+    module = ast.parse(source)
+    statement = module.body[0]
+
+    assert isinstance(
+        statement,
+        (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef),
+    )
+    assert _definition_header_end(statement) == 2
+
+
+def test_definition_header_end_excludes_blank_lines_before_body() -> None:
+    source = (
+        "def example():\n"
+        "\n"
+        "    # implementation comment\n"
+        "    value = 42\n"
+        "    return value\n"
+    )
+    module = ast.parse(source)
+    statement = module.body[0]
+
+    assert isinstance(
+        statement,
+        (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef),
+    )
+    assert _definition_header_end(statement) == 3
+
+
+def test_definition_children_excludes_function_docstring() -> None:
+    source = "def example():\n" '    """Documentation."""\n' "    return 42\n"
+    module = ast.parse(source)
+    statement = module.body[0]
+
+    assert isinstance(statement, ast.FunctionDef)
+    children = _definition_children(statement)
+
+    assert len(children) == 1
+    assert isinstance(children[0], ast.Return)
+
+
+def test_definition_children_excludes_class_docstring() -> None:
+    source = "class Example:\n" '    """Documentation."""\n' "    value = 42\n"
+    module = ast.parse(source)
+    statement = module.body[0]
+
+    assert isinstance(statement, ast.ClassDef)
+    children = _definition_children(statement)
+
+    assert len(children) == 1
+    assert isinstance(children[0], ast.Assign)
+
+
+def test_definition_children_keeps_body_without_docstring() -> None:
+    source = "def example():\n    return 42\n"
+    module = ast.parse(source)
+    statement = module.body[0]
+
+    assert isinstance(statement, ast.FunctionDef)
+    children = _definition_children(statement)
+
+    assert len(children) == 1
+    assert isinstance(children[0], ast.Return)
+
+
+def test_definition_children_handles_empty_body() -> None:
+    source = "def example():\n    pass\n"
+    module = ast.parse(source)
+    statement = module.body[0]
+
+    assert isinstance(statement, ast.FunctionDef)
+    children = _definition_children(statement)
+
+    assert len(children) == 1
+    assert isinstance(children[0], ast.Pass)

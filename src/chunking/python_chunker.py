@@ -133,3 +133,70 @@ def _sibling_pieces(
         previous_end_line = max(previous_end_line, end_line)
 
     return pieces
+
+
+def _is_definition(statement: ast.stmt) -> bool:
+    """Check whether a statement is a function or class definition.
+
+    Args:
+        statement: AST statement to inspect.
+
+    Returns:
+        True for function, async function, and class definitions.
+    """
+    return isinstance(
+        statement,
+        (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef),
+    )
+
+
+def _definition_header_end(
+    statement: ast.FunctionDef | ast.AsyncFunctionDef | ast.ClassDef,
+) -> int:
+    """Return the last source line belonging to a definition header.
+
+    The header includes the definition signature and optional docstring.
+
+    Args:
+        statement: Function or class definition.
+
+    Returns:
+        One-based inclusive ending line of the header.
+    """
+    if (
+        statement.body
+        and isinstance(statement.body[0], ast.Expr)
+        and isinstance(statement.body[0].value, ast.Constant)
+        and isinstance(statement.body[0].value.value, str)
+    ):
+        return statement.body[0].end_lineno or statement.lineno
+
+    if statement.body:
+        first_body_line = statement.body[0].lineno
+        return first_body_line - 1
+
+    return statement.end_lineno or statement.lineno
+
+
+def _definition_children(
+    statement: ast.FunctionDef | ast.AsyncFunctionDef | ast.ClassDef,
+) -> list[ast.stmt]:
+    """Return definition body statements after its optional docstring.
+
+    Args:
+        statement: Function or class definition.
+
+    Returns:
+        Body statements, excluding the docstring when present.
+    """
+    body = statement.body
+
+    if (
+        body
+        and isinstance(body[0], ast.Expr)
+        and isinstance(body[0].value, ast.Constant)
+        and isinstance(body[0].value.value, str)
+    ):
+        return body[1:]
+
+    return body
