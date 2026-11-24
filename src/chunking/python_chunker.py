@@ -2,7 +2,7 @@
 
 import ast
 
-from src.chunking.common import Span
+from src.chunking.common import Span, line_start_offsets, pack_spans
 
 
 def _parse_module(text: str) -> ast.Module | None:
@@ -243,3 +243,122 @@ def _definition_pieces(
         )
 
     return pieces
+
+
+def _definition_needs_splitting(
+    text: str,
+    statement: ast.FunctionDef | ast.AsyncFunctionDef | ast.ClassDef,
+    max_chunk_size: int,
+) -> bool:
+    """Check whether a definition exceeds the maximum chunk size.
+
+    Args:
+        text: Complete Python source text.
+        statement: Function, async function, or class definition.
+        max_chunk_size: Maximum allowed number of characters.
+
+    Returns:
+        True if the definition's source span is too large.
+    """
+    start_line = _statement_start_line(statement)
+    end_line = statement.end_lineno
+
+    if end_line is None:
+        return False
+
+    offsets = line_start_offsets(text)
+    start = offsets[start_line - 1]
+    end = offsets[end_line]
+
+    return end - start > max_chunk_size
+
+
+def _split_definition(
+    text: str,
+    statement: ast.FunctionDef | ast.AsyncFunctionDef | ast.ClassDef,
+    offsets: list[int],
+    max_chunk_size: int,
+) -> list[Span]:
+    """Recursively split an oversized function or class definition.
+
+    Definitions that fit remain intact. Oversized definitions are
+    divided into header and body pieces, opening nested definitions
+    recursively when necessary.
+
+    Args:
+        text: Complete Python source text.
+        statement: Function, async function, or class definition.
+        offsets: Source offsets for each line.
+        max_chunk_size: Maximum allowed chunk size.
+
+    Returns:
+        Source spans representing the definition.
+    """
+    start_line = _statement_start_line(statement)
+    end_line = statement.end_lineno
+
+    if end_line is None:
+        return []
+
+    start = offsets[start_line - 1]
+    end = offsets[end_line]
+
+    if end - start <= max_chunk_size:
+        return [(start, end)]
+
+    pieces = _definition_pieces(text, statement, offsets)
+    children = _definition_children(statement)
+
+    if not children:
+        return pack_spans(text, pieces, max_chunk_size)
+
+    header_end_line = _definition_header_end(statement)
+    result = [pieces[0]]
+
+    body_pieces = _sibling_pieces(
+        text,
+        children,
+        offsets,
+        previous_end_line=header_end_line,
+    )
+
+    for piece_start, piece_end in body_pieces:
+        child = next(
+            (
+                candidate
+                for candidate in children
+                if offsets[_statement_start_line(candidate) - 1] >= piece_start
+                and offsets[_statement_start_line(candidate) - 1] < piece_end
+            ),
+            None,
+        )
+
+        if child is None:
+            result.append((piece_start, piece_end))
+            continue
+
+        child_start = offsets[_statement_start_line(child) - 1]
+
+        if isinstance(
+            child,
+            (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef),
+        ) and _definition_needs_splitting(
+            text,
+            child,
+            max_chunk_size,
+        ):
+            if piece_start < child_start:
+                result.append((piece_start, child_start))
+
+            result.extend(
+                _split_definition(
+                    text,
+                    child,
+                    offsets,
+                    max_chunk_size,
+                )
+            )
+        else:
+            result.append((piece_start, piece_end))
+
+    return pack_spans(text, result, max_chunk_size)

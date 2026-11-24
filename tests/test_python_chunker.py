@@ -5,11 +5,13 @@ import pytest
 from src.chunking.python_chunker import (
     _definition_children,
     _definition_header_end,
+    _definition_needs_splitting,
     _definition_pieces,
     _is_definition,
     _line_span,
     _parse_module,
     _sibling_pieces,
+    _split_definition,
     _statement_start_line,
 )
 from src.chunking.common import line_start_offsets
@@ -398,3 +400,256 @@ def test_definition_pieces_handles_one_line_function() -> None:
     )
 
     assert pieces == [(0, len(source))]
+
+
+def test_definition_needs_splitting_when_too_large() -> None:
+    source = "def example():\n" "    first = 1\n" "    second = 2\n"
+    module = ast.parse(source)
+    statement = module.body[0]
+
+    assert isinstance(statement, ast.FunctionDef)
+    assert _definition_needs_splitting(
+        source,
+        statement,
+        max_chunk_size=10,
+    )
+
+
+def test_definition_does_not_need_splitting_when_it_fits() -> None:
+    source = "def example(): pass\n"
+    module = ast.parse(source)
+    statement = module.body[0]
+
+    assert isinstance(statement, ast.FunctionDef)
+    assert not _definition_needs_splitting(
+        source,
+        statement,
+        max_chunk_size=100,
+    )
+
+
+def test_definition_pieces_can_be_packed_with_size_limit() -> None:
+    source = "def example():\n" "    first = 1\n" "    second = 2\n"
+    module = ast.parse(source)
+    statement = module.body[0]
+
+    assert isinstance(statement, ast.FunctionDef)
+    pieces = _definition_pieces(
+        source,
+        statement,
+        line_start_offsets(source),
+    )
+
+    assert pieces[0] == (0, len("def example():\n"))
+    assert all(end - start <= 20 for start, end in pieces[1:])
+
+
+def test_nested_definition_is_detected() -> None:
+    source = (
+        "def outer():\n"
+        "    def inner():\n"
+        "        return 42\n"
+        "    return inner()\n"
+    )
+    module = ast.parse(source)
+    outer = module.body[0]
+
+    assert isinstance(outer, ast.FunctionDef)
+    inner = outer.body[0]
+
+    assert isinstance(inner, ast.FunctionDef)
+    assert _definition_needs_splitting(
+        source,
+        inner,
+        max_chunk_size=10,
+    )
+
+
+def test_split_definition_keeps_fitting_definition_intact() -> None:
+    source = "def example():\n" "    return 42\n"
+    module = ast.parse(source)
+    statement = module.body[0]
+
+    assert isinstance(statement, ast.FunctionDef)
+    pieces = _split_definition(
+        source,
+        statement,
+        line_start_offsets(source),
+        max_chunk_size=100,
+    )
+
+    assert pieces == [(0, len(source))]
+
+
+def test_split_definition_splits_oversized_function() -> None:
+    source = (
+        "def example():\n"
+        "    first = 1\n"
+        "    second = 2\n"
+        "    third = 3\n"
+    )
+    module = ast.parse(source)
+    statement = module.body[0]
+
+    assert isinstance(statement, ast.FunctionDef)
+    pieces = _split_definition(
+        source,
+        statement,
+        line_start_offsets(source),
+        max_chunk_size=20,
+    )
+
+    assert len(pieces) > 1
+    assert pieces[0] == (0, len("def example():\n"))
+    assert all(end - start <= 20 for start, end in pieces)
+
+
+def test_split_definition_recursively_splits_nested_function() -> None:
+    source = (
+        "def outer():\n"
+        "    def inner():\n"
+        "        first = 1\n"
+        "        second = 2\n"
+        "        third = 3\n"
+        "    return inner()\n"
+    )
+    module = ast.parse(source)
+    statement = module.body[0]
+
+    assert isinstance(statement, ast.FunctionDef)
+    pieces = _split_definition(
+        source,
+        statement,
+        line_start_offsets(source),
+        max_chunk_size=35,
+    )
+
+    assert len(pieces) > 2
+    assert all(end - start <= 35 for start, end in pieces)
+
+
+def test_split_definition_preserves_comments_between_statements() -> None:
+    source = (
+        "def example():\n"
+        "    first = 1\n"
+        "    # Explanation for the next statement.\n"
+        "    second = 2\n"
+    )
+    module = ast.parse(source)
+    statement = module.body[0]
+
+    assert isinstance(statement, ast.FunctionDef)
+    pieces = _split_definition(
+        source,
+        statement,
+        line_start_offsets(source),
+        max_chunk_size=60,
+    )
+
+    chunk_text = [source[start:end] for start, end in pieces]
+
+    assert any(
+        "# Explanation for the next statement." in chunk
+        for chunk in chunk_text
+    )
+
+
+def test_split_definition_splits_oversized_leaf_statement() -> None:
+    source = (
+        "def example():\n"
+        "    value = (\n"
+        "        'a' * 100\n"
+        "    )\n"
+        "    return value\n"
+    )
+    module = ast.parse(source)
+    statement = module.body[0]
+
+    assert isinstance(statement, ast.FunctionDef)
+    pieces = _split_definition(
+        source,
+        statement,
+        line_start_offsets(source),
+        max_chunk_size=30,
+    )
+
+    assert len(pieces) > 2
+    assert all(end - start <= 30 for start, end in pieces)
+
+
+def test_split_definition_recursively_splits_oversized_method() -> None:
+    source = (
+        "class Example:\n"
+        "    def first(self):\n"
+        "        return 1\n"
+        "    def second(self):\n"
+        "        first = 1\n"
+        "        second = 2\n"
+        "        third = 3\n"
+    )
+    module = ast.parse(source)
+    statement = module.body[0]
+
+    assert isinstance(statement, ast.ClassDef)
+    pieces = _split_definition(
+        source,
+        statement,
+        line_start_offsets(source),
+        max_chunk_size=45,
+    )
+
+    assert len(pieces) > 2
+    assert all(end - start <= 45 for start, end in pieces)
+
+
+def test_split_definition_keeps_docstring_with_header() -> None:
+    source = (
+        "def example():\n"
+        '    """Explain what this function does."""\n'
+        "    first = 1\n"
+        "    second = 2\n"
+        "    third = 3\n"
+    )
+    module = ast.parse(source)
+    statement = module.body[0]
+
+    assert isinstance(statement, ast.FunctionDef)
+    pieces = _split_definition(
+        source,
+        statement,
+        line_start_offsets(source),
+        max_chunk_size=60,
+    )
+
+    first_chunk = source[pieces[0][0]:pieces[0][1]]
+
+    assert '"""Explain what this function does."""' in first_chunk
+    assert "def example():" in first_chunk
+    assert all(end - start <= 60 for start, end in pieces)
+
+
+def test_split_definition_joins_header_with_first_statement_when_it_fits() -> (
+    None
+):
+    source = (
+        "def example():\n"
+        "    first = 1\n"
+        "    second = 2\n"
+        "    third = 3\n"
+    )
+    module = ast.parse(source)
+    statement = module.body[0]
+
+    assert isinstance(statement, ast.FunctionDef)
+    pieces = _split_definition(
+        source,
+        statement,
+        line_start_offsets(source),
+        max_chunk_size=30,
+    )
+
+    first_chunk = source[pieces[0][0]:pieces[0][1]]
+
+    assert "def example():" in first_chunk
+    assert "first = 1" in first_chunk
+    assert all(end - start <= 30 for start, end in pieces)
