@@ -5,6 +5,7 @@ import pytest
 from src.chunking.python_chunker import (
     _line_span,
     _parse_module,
+    _sibling_pieces,
     _statement_start_line,
 )
 from src.chunking.common import line_start_offsets
@@ -71,3 +72,90 @@ def test_statement_start_line_includes_decorators() -> None:
     )
 
     assert _statement_start_line(module.body[0]) == 1
+
+
+def test_sibling_pieces_preserves_separate_statements() -> None:
+    text = "first = 1\nsecond = 2\n"
+    module = ast.parse(text)
+    offsets = line_start_offsets(text)
+
+    pieces = _sibling_pieces(text, module.body, offsets)
+
+    assert [text[start:end] for start, end in pieces] == [
+        "first = 1\n",
+        "second = 2\n",
+    ]
+
+
+def test_sibling_pieces_keeps_decorators_with_definition() -> None:
+    text = "@decorator\ndef example():\n    pass\n"
+    module = ast.parse(text)
+    offsets = line_start_offsets(text)
+
+    pieces = _sibling_pieces(text, module.body, offsets)
+
+    assert [text[start:end] for start, end in pieces] == [text]
+
+
+def test_sibling_pieces_keeps_semicolon_statements_together() -> None:
+    text = "first = 1; second = 2\nthird = 3\n"
+    module = ast.parse(text)
+    offsets = line_start_offsets(text)
+
+    pieces = _sibling_pieces(text, module.body, offsets)
+
+    assert [text[start:end] for start, end in pieces] == [
+        "first = 1; second = 2\n",
+        "third = 3\n",
+    ]
+
+
+def test_sibling_pieces_assign_inter_statement_comments_to_following() -> None:
+    text = "first = 1\n" "\n" "# explanation\n" "second = 2\n"
+    module = ast.parse(text)
+    offsets = line_start_offsets(text)
+
+    pieces = _sibling_pieces(text, module.body, offsets)
+
+    assert [text[start:end] for start, end in pieces] == [
+        "first = 1\n",
+        "\n# explanation\nsecond = 2\n",
+    ]
+
+
+def test_sibling_pieces_keeps_trailing_comments_separate() -> None:
+    text = "first = 1\n# trailing comment\n"
+    module = ast.parse(text)
+    offsets = line_start_offsets(text)
+
+    pieces = _sibling_pieces(text, module.body, offsets)
+
+    assert [text[start:end] for start, end in pieces] == [
+        "first = 1\n",
+    ]
+
+
+def test_sibling_pieces_keeps_leading_comments_with_first_statement() -> None:
+    text = "# license header\n\nimport os\n"
+    module = ast.parse(text)
+    offsets = line_start_offsets(text)
+
+    pieces = _sibling_pieces(text, module.body, offsets)
+
+    assert [text[start:end] for start, end in pieces] == [text]
+
+
+def test_sibling_pieces_keeps_blank_lines_between_statements_separate() -> (
+    None
+):
+    text = "first = 1\n\n\nsecond = 2\n"
+    module = ast.parse(text)
+    offsets = line_start_offsets(text)
+
+    pieces = _sibling_pieces(text, module.body, offsets)
+
+    assert [text[start:end] for start, end in pieces] == [
+        "first = 1\n",
+        "\n\n",
+        "second = 2\n",
+    ]

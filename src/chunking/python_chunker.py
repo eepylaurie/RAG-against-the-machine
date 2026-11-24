@@ -70,3 +70,66 @@ def _statement_start_line(statement: ast.stmt) -> int:
         return min(decorator.lineno for decorator in statement.decorator_list)
 
     return statement.lineno
+
+
+def _sibling_pieces(
+    text: str,
+    statements: list[ast.stmt],
+    offsets: list[int],
+) -> list[Span]:
+    """Group sibling statements while preserving source gaps.
+
+    Comments between statements belong to the following statement.
+    Blank-only gaps remain separate spans. Same-line statements
+    remain grouped together.
+
+    Args:
+        text: Complete Python source text.
+        statements: Statements belonging to the same AST body.
+        offsets: Source offsets for each line.
+
+    Returns:
+        Ordered, non-overlapping source spans.
+    """
+    pieces: list[Span] = []
+    previous_end_line = 0
+    lines = text.splitlines(keepends=True)
+
+    for statement in statements:
+        start_line = _statement_start_line(statement)
+        end_line = statement.end_lineno
+
+        if end_line is None:
+            continue
+
+        gap_start = previous_end_line + 1
+        gap_end = start_line - 1
+
+        if gap_start <= gap_end:
+            has_comment = any(
+                lines[line_number - 1].lstrip().startswith("#")
+                for line_number in range(gap_start, gap_end + 1)
+            )
+
+            if has_comment:
+                start_line = gap_start
+            else:
+                pieces.append(
+                    (
+                        offsets[gap_start - 1],
+                        offsets[gap_end],
+                    )
+                )
+
+        start = offsets[start_line - 1]
+        end = offsets[end_line]
+
+        if pieces and start_line <= previous_end_line:
+            previous_start, previous_end = pieces[-1]
+            pieces[-1] = (previous_start, max(previous_end, end))
+        else:
+            pieces.append((start, end))
+
+        previous_end_line = max(previous_end_line, end_line)
+
+    return pieces
