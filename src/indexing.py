@@ -1,6 +1,7 @@
 """Collect source-code and documentation chunks for indexing."""
 
 from pathlib import Path
+from tqdm import tqdm
 
 from src.chunking import Chunk
 from src.chunking.markdown_chunker import chunk_markdown
@@ -30,7 +31,7 @@ def collect_chunks(
         if path.is_file() and path.suffix.lower() in SUPPORTED_EXTENSIONS
     )
 
-    for path in files:
+    for path in tqdm(files, desc="Indexing files", unit="file"):
         text = path.read_text(encoding="utf-8")
         relative_path = path.as_posix()
 
