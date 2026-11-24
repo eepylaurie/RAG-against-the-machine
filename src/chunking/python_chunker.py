@@ -132,6 +132,26 @@ def _sibling_pieces(
 
         previous_end_line = max(previous_end_line, end_line)
 
+    final_line = len(lines)
+
+    if previous_end_line < final_line:
+        trailing_lines = lines[previous_end_line:final_line]
+
+        has_comment = any(
+            line.lstrip().startswith("#") for line in trailing_lines
+        )
+        contains_only_comments_and_blanks = all(
+            not line.strip() or line.lstrip().startswith("#")
+            for line in trailing_lines
+        )
+
+        if has_comment and contains_only_comments_and_blanks:
+            trailing_start = offsets[previous_end_line]
+            trailing_end = offsets[final_line]
+
+            if trailing_start < trailing_end:
+                pieces.append((trailing_start, trailing_end))
+
     return pieces
 
 
@@ -358,6 +378,76 @@ def _split_definition(
                     max_chunk_size,
                 )
             )
+        else:
+            result.append((piece_start, piece_end))
+
+    return pack_spans(text, result, max_chunk_size)
+
+
+def chunk_python(text: str, max_chunk_size: int) -> list[Span]:
+    """Split Python source code into syntax-aware chunks.
+
+    Valid Python definitions are kept intact when possible. Oversized
+    functions and classes are recursively split into smaller pieces.
+    Source that cannot be parsed falls back to ordinary text splitting.
+
+    Args:
+        text: Complete Python source text.
+        max_chunk_size: Maximum allowed number of characters per chunk.
+
+    Returns:
+        Ordered source spans, each within the maximum chunk size.
+    """
+    module = _parse_module(text)
+    offsets = line_start_offsets(text)
+
+    if module is None or not module.body:
+        if not text:
+            return []
+
+        return pack_spans(text, [(0, len(text))], max_chunk_size)
+
+    pieces = _sibling_pieces(text, module.body, offsets)
+    result: list[Span] = []
+
+    for piece_start, piece_end in pieces:
+        statement = next(
+            (
+                candidate
+                for candidate in module.body
+                if offsets[_statement_start_line(candidate) - 1] >= piece_start
+                and offsets[_statement_start_line(candidate) - 1] < piece_end
+            ),
+            None,
+        )
+
+        if statement is None:
+            result.append((piece_start, piece_end))
+            continue
+
+        statement_start = offsets[_statement_start_line(statement) - 1]
+
+        if (
+            _is_definition(statement)
+            and statement.end_lineno is not None
+            and offsets[statement.end_lineno] - statement_start
+            > max_chunk_size
+        ):
+            if piece_start < statement_start:
+                result.append((piece_start, statement_start))
+
+            if isinstance(
+                statement,
+                (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef),
+            ):
+                result.extend(
+                    _split_definition(
+                        text,
+                        statement,
+                        offsets,
+                        max_chunk_size,
+                    )
+                )
         else:
             result.append((piece_start, piece_end))
 

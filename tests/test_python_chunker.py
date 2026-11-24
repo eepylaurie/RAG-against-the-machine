@@ -3,6 +3,7 @@ import ast
 import pytest
 
 from src.chunking.python_chunker import (
+    chunk_python,
     _definition_children,
     _definition_header_end,
     _definition_needs_splitting,
@@ -138,6 +139,7 @@ def test_sibling_pieces_keeps_trailing_comments_separate() -> None:
 
     assert [text[start:end] for start, end in pieces] == [
         "first = 1\n",
+        "# trailing comment\n",
     ]
 
 
@@ -653,3 +655,31 @@ def test_split_definition_joins_header_with_first_statement_when_it_fits() -> (
     assert "def example():" in first_chunk
     assert "first = 1" in first_chunk
     assert all(end - start <= 30 for start, end in pieces)
+
+
+def test_sibling_pieces_preserves_trailing_comments() -> None:
+    source = "value = 42\n" "# Final explanation.\n"
+    module = ast.parse(source)
+
+    pieces = _sibling_pieces(
+        source,
+        module.body,
+        line_start_offsets(source),
+    )
+
+    chunk_text = [source[start:end] for start, end in pieces]
+
+    assert any("# Final explanation." in chunk for chunk in chunk_text)
+
+
+def test_chunk_python_keeps_fitting_function_intact() -> None:
+    source = (
+        "def greet(name):\n"
+        "    message = f'Hello, {name}!'\n"
+        "    return message\n"
+    )
+
+    spans = chunk_python(source, max_chunk_size=200)
+
+    assert len(spans) == 1
+    assert source[spans[0][0]:spans[0][1]] == source
