@@ -76,6 +76,7 @@ def _sibling_pieces(
     text: str,
     statements: list[ast.stmt],
     offsets: list[int],
+    previous_end_line: int = 0,
 ) -> list[Span]:
     """Group sibling statements while preserving source gaps.
 
@@ -92,7 +93,6 @@ def _sibling_pieces(
         Ordered, non-overlapping source spans.
     """
     pieces: list[Span] = []
-    previous_end_line = 0
     lines = text.splitlines(keepends=True)
 
     for statement in statements:
@@ -173,6 +173,10 @@ def _definition_header_end(
 
     if statement.body:
         first_body_line = statement.body[0].lineno
+
+        if first_body_line == statement.lineno:
+            return statement.lineno
+
         return first_body_line - 1
 
     return statement.end_lineno or statement.lineno
@@ -200,3 +204,42 @@ def _definition_children(
         return body[1:]
 
     return body
+
+
+def _definition_pieces(
+    text: str,
+    statement: ast.FunctionDef | ast.AsyncFunctionDef | ast.ClassDef,
+    offsets: list[int],
+) -> list[Span]:
+    """Split a definition into its header and body source pieces.
+
+    The definition header and optional docstring stay together.
+    Remaining body statements are grouped by their source positions.
+
+    Args:
+        text: Complete Python source text.
+        statement: Function, async function, or class definition.
+        offsets: Source offsets for each line.
+
+    Returns:
+        Ordered source spans covering the definition.
+    """
+    header_end_line = _definition_header_end(statement)
+    definition_start_line = _statement_start_line(statement)
+
+    header = (
+        offsets[definition_start_line - 1],
+        offsets[header_end_line],
+    )
+    pieces = [header]
+
+    children = _definition_children(statement)
+
+    if children and header_end_line < children[0].lineno:
+        pieces.extend(
+            _sibling_pieces(
+                text, children, offsets, previous_end_line=header_end_line
+            )
+        )
+
+    return pieces

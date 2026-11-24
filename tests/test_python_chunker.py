@@ -5,6 +5,7 @@ import pytest
 from src.chunking.python_chunker import (
     _definition_children,
     _definition_header_end,
+    _definition_pieces,
     _is_definition,
     _line_span,
     _parse_module,
@@ -312,3 +313,88 @@ def test_definition_children_handles_empty_body() -> None:
 
     assert len(children) == 1
     assert isinstance(children[0], ast.Pass)
+
+
+def test_definition_header_end_handles_one_line_function() -> None:
+    source = "def example(): return 42\n"
+    module = ast.parse(source)
+    statement = module.body[0]
+
+    assert isinstance(statement, ast.FunctionDef)
+    assert _definition_header_end(statement) == 1
+
+
+def test_sibling_pieces_keeps_one_line_definition_intact() -> None:
+    source = "def example(): return 42\n" "def another(): pass\n"
+    module = ast.parse(source)
+
+    pieces = _sibling_pieces(source, module.body, line_start_offsets(source))
+
+    assert pieces == [
+        (0, len("def example(): return 42\n")),
+        (len("def example(): return 42\n"), len(source)),
+    ]
+
+
+def test_definition_pieces_keeps_header_and_docstring_together() -> None:
+    source = (
+        "def example():\n"
+        '    """Documentation."""\n'
+        "    first = 1\n"
+        "    second = 2\n"
+        "    return first + second\n"
+    )
+    module = ast.parse(source)
+    statement = module.body[0]
+
+    assert isinstance(statement, ast.FunctionDef)
+    pieces = _definition_pieces(
+        source,
+        statement,
+        line_start_offsets(source),
+    )
+
+    assert pieces[0] == (
+        0,
+        len("def example():\n" '    """Documentation."""\n'),
+    )
+    assert len(pieces) == 4
+    assert pieces[1:] == [
+        (40, 54),
+        (54, 69),
+        (69, 95),
+    ]
+
+
+def test_definition_pieces_handles_definition_without_docstring() -> None:
+    source = "def example():\n" "    first = 1\n" "    return first\n"
+    module = ast.parse(source)
+    statement = module.body[0]
+
+    assert isinstance(statement, ast.FunctionDef)
+    pieces = _definition_pieces(
+        source,
+        statement,
+        line_start_offsets(source),
+    )
+
+    assert pieces == [
+        (0, len("def example():\n")),
+        (len("def example():\n"), len("def example():\n    first = 1\n")),
+        (len("def example():\n    first = 1\n"), len(source)),
+    ]
+
+
+def test_definition_pieces_handles_one_line_function() -> None:
+    source = "def example(): return 42\n"
+    module = ast.parse(source)
+    statement = module.body[0]
+
+    assert isinstance(statement, ast.FunctionDef)
+    pieces = _definition_pieces(
+        source,
+        statement,
+        line_start_offsets(source),
+    )
+
+    assert pieces == [(0, len(source))]
