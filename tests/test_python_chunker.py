@@ -16,6 +16,7 @@ from src.chunking.python_chunker import (
     _statement_start_line,
 )
 from src.chunking.common import line_start_offsets
+from tests.helpers import assert_valid_spans
 
 
 def test_parse_module_returns_ast() -> None:
@@ -683,3 +684,35 @@ def test_chunk_python_keeps_fitting_function_intact() -> None:
 
     assert len(spans) == 1
     assert source[spans[0][0]:spans[0][1]] == source
+
+
+def test_split_definition_handles_multiline_decorator() -> None:
+    source = (
+        "def outer():\n"
+        "    @decorator(\n"
+        "        option_one=True,\n"
+        "        option_two=True,\n"
+        "    )\n"
+        "    def inner():\n"
+        "        return 42\n"
+        "    return inner()\n"
+    )
+
+    module = ast.parse(source)
+    statement = module.body[0]
+
+    assert isinstance(statement, ast.FunctionDef)
+
+    spans = _split_definition(
+        source,
+        statement,
+        line_start_offsets(source),
+        max_chunk_size=100,
+    )
+
+    assert_valid_spans(source, spans, max_chunk_size=100)
+    assert any(
+        "@decorator(\n" in source[start:end]
+        and "def inner():" in source[start:end]
+        for start, end in spans
+    )

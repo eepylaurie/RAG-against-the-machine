@@ -77,6 +77,7 @@ def _sibling_pieces(
     statements: list[ast.stmt],
     offsets: list[int],
     previous_end_line: int = 0,
+    final_end_line: int | None = None,
 ) -> list[Span]:
     """Group sibling statements while preserving source gaps.
 
@@ -132,7 +133,7 @@ def _sibling_pieces(
 
         previous_end_line = max(previous_end_line, end_line)
 
-    final_line = len(lines)
+    final_line = final_end_line or len(lines)
 
     if previous_end_line < final_line:
         trailing_lines = lines[previous_end_line:final_line]
@@ -192,7 +193,7 @@ def _definition_header_end(
         return statement.body[0].end_lineno or statement.lineno
 
     if statement.body:
-        first_body_line = statement.body[0].lineno
+        first_body_line = _statement_start_line(statement.body[0])
 
         if first_body_line == statement.lineno:
             return statement.lineno
@@ -258,7 +259,11 @@ def _definition_pieces(
     if children and header_end_line < children[0].lineno:
         pieces.extend(
             _sibling_pieces(
-                text, children, offsets, previous_end_line=header_end_line
+                text,
+                children,
+                offsets,
+                previous_end_line=header_end_line,
+                final_end_line=statement.end_lineno,
             )
         )
 
@@ -340,6 +345,7 @@ def _split_definition(
         children,
         offsets,
         previous_end_line=header_end_line,
+        final_end_line=end_line,
     )
 
     for piece_start, piece_end in body_pieces:
