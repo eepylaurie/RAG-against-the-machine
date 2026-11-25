@@ -14,12 +14,14 @@ class Chunk:
         start: Starting character index of the chunk.
         end: Ending character index of the chunk (exclusive).
         text: Text content of the chunk.
+        search_context: Additional context used for search.
     """
 
     file_path: str
     start: int
     end: int
     text: str
+    search_context: str = ""
 
     def __post_init__(self) -> None:
         """Validate the chunk's offsets and text length.
