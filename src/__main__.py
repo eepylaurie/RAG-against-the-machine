@@ -1,10 +1,21 @@
 """Command-line interface for the RAG application."""
 
 import json
+from pathlib import Path
 
 import fire
 
+from src.dataset_io import (
+    DatasetError,
+    load_dataset,
+    save_search_results,
+)
 from src.indexing import collect_chunks
+from src.models import (
+    MinimalSearchResults,
+    MinimalSource,
+    StudentSearchResults,
+)
 from src.search import BM25Index
 
 
@@ -59,9 +70,84 @@ def search(
         print(chunk.text)
 
 
+def search_dataset(
+    dataset_path: str,
+    k: int = 5,
+    index_path: str = "data/processed/bm25_index.json",
+    save_directory: str = "data/output/search_results",
+) -> None:
+    """Retrieve relevant sources for every question in a dataset."""
+    if k <= 0:
+        print("Error: k must be greater than 0.")
+        return
+
+    try:
+        dataset = load_dataset(dataset_path)
+    except DatasetError as exc:
+        print(f"Error: {exc}")
+        return
+
+    try:
+        bm25_index = BM25Index.load(index_path)
+    except FileNotFoundError:
+        print(
+            f"Error: index not found at '{index_path}'. "
+            f"Run the index command first."
+        )
+        return
+    except (json.JSONDecodeError, KeyError, TypeError, ValueError):
+        print(f"Error: could not load a valid index from '{index_path}'.")
+        return
+
+    search_results = []
+
+    for question in dataset.rag_questions:
+        chunks = bm25_index.search(question.question, k)
+
+        sources = [
+            MinimalSource(
+                file_path=chunk.file_path,
+                first_character_index=chunk.start,
+                last_character_index=chunk.end,
+            )
+            for chunk in chunks
+        ]
+
+        search_results.append(
+            MinimalSearchResults(
+                question_id=question.question_id,
+                question=question.question,
+                retrieved_sources=sources,
+            )
+        )
+
+    results = StudentSearchResults(
+        search_results=search_results,
+        k=k,
+    )
+
+    dataset_name = Path(dataset_path).stem
+    output_path = Path(save_directory) / f"{dataset_name}.json"
+
+    try:
+        save_search_results(results, output_path)
+    except DatasetError as exc:
+        print(f"Error: {exc}")
+        return
+
+    print(f"Processed {len(search_results)} questions.")
+    print(f"Search results saved to {output_path}")
+
+
 def main() -> None:
     """Run the command-line interface."""
-    fire.Fire({"index": index, "search": search})
+    fire.Fire(
+        {
+            "index": index,
+            "search": search,
+            "search_dataset": search_dataset,
+        }
+    )
 
 
 if __name__ == "__main__":
