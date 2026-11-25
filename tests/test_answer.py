@@ -142,7 +142,13 @@ def test_generate_answer() -> None:
     input_tokens = torch.tensor([[1, 2, 3]])
     output_tokens = torch.tensor([[1, 2, 3, 4, 5]])
 
-    tokenizer_mock.apply_chat_template.return_value = input_tokens
+    tokenizer_mock.apply_chat_template.side_effect = [
+        [1, 2, 3],
+        {
+            "input_ids": input_tokens,
+            "attention_mask": torch.ones_like(input_tokens),
+        },
+    ]
     tokenizer_mock.eos_token_id = 0
     tokenizer_mock.decode.return_value = "  The answer is 42.  "
 
