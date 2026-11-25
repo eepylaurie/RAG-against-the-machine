@@ -9,6 +9,8 @@ dependencies = [
     "fire",
     "tqdm",
     "rank-bm25",
+    "torch>=2.2,<2.15",
+    "transformers>=4.57.1,<5",
 ]
 
 [dependency-groups]
