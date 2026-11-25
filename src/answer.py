@@ -150,6 +150,49 @@ def load_model(
     return tokenizer, model, device
 
 
+def _fit_context_to_token_budget(
+    question: str,
+    contexts: list[str],
+    tokenizer: PreTrainedTokenizer,
+    max_input_tokens: int = 8192,
+) -> list[str]:
+    """Keep the highest-ranked contexts within the input token budget.
+
+    Args:
+        question: The question to answer.
+        contexts: Retrieved passages in relevance order.
+        tokenizer: The model tokenizer.
+        max_input_tokens: Maximum number of prompt tokens.
+
+    Returns:
+        The contexts that fit within the token budget.
+
+    Raises:
+        AnswerError: If the question and prompt instructions exceed
+            the token budget without any source passages.
+    """
+    selected_contexts = list(contexts)
+
+    while True:
+        messages = build_prompt(question, selected_contexts)
+        token_count = tokenizer.apply_chat_template(
+            messages,
+            tokenize=True,
+            add_generation_prompt=True,
+            enable_thinking=False,
+        )
+
+        if len(token_count) <= max_input_tokens:
+            return selected_contexts
+
+        if not selected_contexts:
+            raise AnswerError(
+                "The question exceeds the model's input token budget."
+            )
+
+        selected_contexts.pop()
+
+
 def generate_answer(
     question: str,
     contexts: list[str],
@@ -157,6 +200,7 @@ def generate_answer(
     model: PreTrainedModel,
     device: torch.device,
     max_new_tokens: int = 256,
+    max_input_tokens: int = 8192
 ) -> str:
     """Generate an answer using retrieved source passages.
 
@@ -171,6 +215,12 @@ def generate_answer(
     Returns:
         The generated answer.
     """
+    contexts = _fit_context_to_token_budget(
+        question,
+        contexts,
+        tokenizer,
+        max_input_tokens,
+    )
     messages = build_prompt(question, contexts)
 
     inputs = cast(

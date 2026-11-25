@@ -1,7 +1,7 @@
 """Tests for answer generation and source extraction."""
 
 from pathlib import Path
-from typing import cast
+from typing import Any, cast
 from unittest.mock import Mock
 
 import pytest
@@ -13,6 +13,7 @@ from src.answer import (
     AnswerError,
     build_prompt,
     extract_source_text,
+    _fit_context_to_token_budget,
     generate_answer,
 )
 from src.models import MinimalSource
@@ -163,3 +164,54 @@ def test_generate_answer() -> None:
     assert torch.equal(decoded_tokens, torch.tensor([4, 5]))
 
     model_mock.generate.assert_called_once()
+
+
+def test_fit_context_to_token_budget_preserves_ranked_contexts() -> None:
+    """Keep the highest-ranked passages when the budget is exceeded."""
+    tokenizer_mock = Mock()
+
+    def count_tokens(
+        messages: list[dict[str, str]], **kwargs: Any
+    ) -> list[int]:
+        content = " ".join(message["content"] for message in messages)
+        return list(range(len(content.split())))
+
+    tokenizer_mock.apply_chat_template.side_effect = count_tokens
+
+    contexts = [
+        "first relevant passage",
+        "second relevant passage",
+        "third relevant passage",
+    ]
+
+    one_context_messages = build_prompt("What is vLLM?", contexts[:1])
+    one_context_text = " ".join(
+        message["content"] for message in one_context_messages
+    )
+    budget = len(one_context_text.split())
+
+    selected = _fit_context_to_token_budget(
+        "What is vLLM?",
+        contexts,
+        cast(PreTrainedTokenizer, tokenizer_mock),
+        max_input_tokens=budget,
+    )
+
+    assert selected == ["first relevant passage"]
+
+
+def test_fit_context_to_token_budget_raises_without_context() -> None:
+    """Raise an error when even the question exceeds the token budget."""
+    tokenizer_mock = Mock()
+    tokenizer_mock.apply_chat_template.return_value = list(range(100))
+
+    with pytest.raises(
+        AnswerError,
+        match="question exceeds the model's input token budget",
+    ):
+        _fit_context_to_token_budget(
+            "What is vLLM?",
+            [],
+            cast(PreTrainedTokenizer, tokenizer_mock),
+            max_input_tokens=50,
+        )
