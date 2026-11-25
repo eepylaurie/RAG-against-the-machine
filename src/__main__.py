@@ -5,6 +5,7 @@ import json
 from pathlib import Path
 
 import fire
+from tqdm import tqdm
 
 from src.answer import (
     AnswerError,
@@ -16,13 +17,17 @@ from src.answer import (
 from src.dataset_io import (
     DatasetError,
     load_dataset,
+    load_search_results,
     save_search_results,
+    save_search_results_and_answers,
 )
 from src.indexing import collect_chunks
 from src.models import (
+    MinimalAnswer,
     MinimalSearchResults,
     MinimalSource,
     StudentSearchResults,
+    StudentSearchResultsAndAnswer,
 )
 from src.search import BM25Index
 
@@ -228,6 +233,84 @@ def search_dataset(
     print(f"Search results saved to {output_path}")
 
 
+def answer_dataset(
+    student_search_results_path: str,
+    save_directory: str = "data/output/search_results_and_answer",
+    corpus_path: str = "data/raw",
+    model_name: str = DEFAULT_MODEL_NAME,
+    max_new_tokens: int = 256,
+) -> None:
+    """Generate answers for every question in saved search results."""
+    if max_new_tokens <= 0:
+        print("Error: max_new_tokens must be greater than 0.")
+        return
+
+    try:
+        results = load_search_results(student_search_results_path)
+    except DatasetError as exc:
+        print(f"Error: {exc}")
+        return
+
+    try:
+        tokenizer, model, device = load_model(model_name)
+    except (OSError, ValueError, RuntimeError) as exc:
+        print(f"Error: could not load model: {exc}")
+        return
+
+    answered_questions = []
+
+    for result in tqdm(results.search_results, desc="Generating answers"):
+        try:
+            contexts = [
+                extract_source_text(source, corpus_path)
+                for source in result.retrieved_sources
+            ]
+
+            generated_answer = generate_answer(
+                result.question,
+                contexts,
+                tokenizer,
+                model,
+                device,
+                max_new_tokens,
+            )
+
+        except AnswerError as exc:
+            print(f"\nError answering question {result.question_id}: {exc}")
+            return
+        except (OSError, ValueError, RuntimeError) as exc:
+            print(
+                f"\nError answering question {result.question_id}: {exc}"
+            )
+            return
+
+        answered_questions.append(
+            MinimalAnswer(
+                question_id=result.question_id,
+                question=result.question,
+                retrieved_sources=result.retrieved_sources,
+                answer=generated_answer,
+            )
+        )
+
+    answered_results = StudentSearchResultsAndAnswer(
+        search_results=answered_questions,
+        k=results.k,
+    )
+
+    dataset_name = Path(student_search_results_path).stem
+    output_path = Path(save_directory) / f"{dataset_name}.json"
+
+    try:
+        save_search_results_and_answers(answered_results, output_path)
+    except DatasetError as exc:
+        print(f"Error: {exc}")
+        return
+
+    print(f"Processed {len(answered_questions)} questions.")
+    print(f"Answers saved to {output_path}")
+
+
 def main() -> None:
     """Run the command-line interface."""
     fire.Fire(
@@ -236,6 +319,7 @@ def main() -> None:
             "search": search,
             "answer": answer,
             "search_dataset": search_dataset,
+            "answer_dataset": answer_dataset,
         }
     )
 
