@@ -1,4 +1,3 @@
-
 """Command-line interface for the RAG application."""
 
 import json
@@ -21,8 +20,10 @@ from src.dataset_io import (
     save_search_results,
     save_search_results_and_answers,
 )
+from src.evaluation import evaluate_retrieval
 from src.indexing import collect_chunks
 from src.models import (
+    AnsweredQuestion,
     MinimalAnswer,
     MinimalSearchResults,
     MinimalSource,
@@ -133,8 +134,7 @@ def answer(
 
     try:
         contexts = [
-            extract_source_text(source, corpus_path)
-            for source in sources
+            extract_source_text(source, corpus_path) for source in sources
         ]
         tokenizer, model, device = load_model(model_name)
         generated_answer = generate_answer(
@@ -279,9 +279,7 @@ def answer_dataset(
             print(f"\nError answering question {result.question_id}: {exc}")
             return
         except (OSError, ValueError, RuntimeError) as exc:
-            print(
-                f"\nError answering question {result.question_id}: {exc}"
-            )
+            print(f"\nError answering question {result.question_id}: {exc}")
             return
 
         answered_questions.append(
@@ -311,6 +309,66 @@ def answer_dataset(
     print(f"Answers saved to {output_path}")
 
 
+def evaluate(
+    student_search_results_path: str,
+    dataset_path: str,
+) -> None:
+    """Evaluate retrieval quality using recall@k."""
+    try:
+        results = load_search_results(student_search_results_path)
+    except DatasetError as exc:
+        print(f"Error: {exc}")
+        return
+
+    try:
+        dataset = load_dataset(dataset_path)
+    except DatasetError as exc:
+        print(f"Error: {exc}")
+        return
+
+    reference_questions = {
+        question.question_id: question
+        for question in dataset.rag_questions
+        if isinstance(question, AnsweredQuestion)
+    }
+
+    if not reference_questions:
+        print("Error: dataset contains no answered questions.")
+        return
+
+    total_recall = 0.0
+    evaluated_count = 0
+    matched_count = 0
+
+    for result in results.search_results:
+        reference = reference_questions.get(result.question_id)
+
+        if reference is None:
+            continue
+
+        recall = evaluate_retrieval(
+            result.retrieved_sources,
+            reference.sources,
+        )
+
+        total_recall += recall
+        evaluated_count += 1
+
+        if recall == 1.0:
+            matched_count += 1
+
+    if evaluated_count == 0:
+        print("Error: no matching answered questions found.")
+        return
+
+    mean_recall = total_recall / evaluated_count
+
+    print(f"Evaluated questions: {evaluated_count}")
+    print(f"Questions with full recall: {matched_count}")
+    print(f"Recall@{results.k}: {mean_recall:.4f}")
+    print(f"Recall@{results.k} (%): {mean_recall * 100:.2f}%")
+
+
 def main() -> None:
     """Run the command-line interface."""
     fire.Fire(
@@ -320,6 +378,7 @@ def main() -> None:
             "answer": answer,
             "search_dataset": search_dataset,
             "answer_dataset": answer_dataset,
+            "evaluate": evaluate,
         }
     )
 
