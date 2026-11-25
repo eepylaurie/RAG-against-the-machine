@@ -16,11 +16,28 @@ def tokenize(text: str) -> list[str]:
     for word in re.findall(r"[A-Za-z0-9_]+", text.lower()):
         tokens.append(word)
 
-        for part in word.split("_"):
-            if part:
-                tokens.append(part)
+        if "_" in word:
+            tokens.extend(part for part in word.split("_") if part)
 
     return tokens
+
+
+def _clean_search_text(text: str) -> str:
+    """Remove MkDocs presentation syntax from text used for searching."""
+    lines = []
+
+    for line in text.splitlines():
+        stripped = line.strip()
+
+        if stripped.startswith("--8<--"):
+            continue
+
+        if re.match(r'^===\s+"[^"]+"\s*$', stripped):
+            continue
+
+        lines.append(line)
+
+    return "\n".join(lines)
 
 
 class BM25Index:
@@ -31,7 +48,14 @@ class BM25Index:
             raise ValueError("Cannot build an index without chunks")
 
         self.chunks = chunks
-        self._tokenized = [tokenize(chunk.text) for chunk in chunks]
+        self._tokenized = [
+            tokenize(
+                f"{Path(chunk.file_path).stem} "
+                f"{_clean_search_text(chunk.text)} "
+                f"{chunk.search_context}"
+            )
+            for chunk in chunks
+        ]
         self._bm25 = BM25Okapi(self._tokenized)
 
     def search(self, query: str, k: int = 5) -> list[Chunk]:
@@ -64,6 +88,7 @@ class BM25Index:
                     "start": chunk.start,
                     "end": chunk.end,
                     "text": chunk.text,
+                    "search_context": chunk.search_context,
                 }
                 for chunk in self.chunks
             ]
