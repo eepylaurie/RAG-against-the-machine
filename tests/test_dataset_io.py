@@ -6,6 +6,7 @@ import pytest
 from src.dataset_io import (
     DatasetError,
     load_dataset,
+    load_search_results,
     save_search_results,
     save_search_results_and_answers,
 )
@@ -111,6 +112,64 @@ def test_load_not_utf8(tmp_path: Path) -> None:
     path.write_bytes(b"\xff\xfe\x00bad")
     with pytest.raises(DatasetError, match="UTF-8"):
         load_dataset(path)
+
+
+def test_load_search_results(tmp_path: Path) -> None:
+    """Load valid search results from JSON."""
+    data = {
+        "search_results": [
+            {
+                "question_id": "1",
+                "question": "q?",
+                "retrieved_sources": [SOURCE],
+            }
+        ],
+        "k": 5,
+    }
+    results = load_search_results(write_json(tmp_path / "results.json", data))
+
+    assert results.k == 5
+    assert len(results.search_results) == 1
+    assert results.search_results[0].question_id == "1"
+    assert results.search_results[0].retrieved_sources[0] == make_source()
+
+
+def test_load_search_results_accepts_str_path(tmp_path: Path) -> None:
+    """Accept a string instead of a Path."""
+    path = write_json(
+        tmp_path / "results.json",
+        {"search_results": [], "k": 5},
+    )
+
+    assert load_search_results(str(path)).search_results == []
+
+
+def test_load_search_results_missing_file(tmp_path: Path) -> None:
+    with pytest.raises(DatasetError, match="not found"):
+        load_search_results(tmp_path / "missing.json")
+
+
+def test_load_search_results_malformed_json(tmp_path: Path) -> None:
+    path = tmp_path / "bad.json"
+    path.write_text("{ invalid json", encoding="utf-8")
+
+    with pytest.raises(DatasetError, match="Invalid search results"):
+        load_search_results(path)
+
+
+def test_load_search_results_wrong_structure(tmp_path: Path) -> None:
+    path = write_json(tmp_path / "bad.json", {"questions": []})
+
+    with pytest.raises(DatasetError):
+        load_search_results(path)
+
+
+def test_load_search_results_not_utf8(tmp_path: Path) -> None:
+    path = tmp_path / "bad.json"
+    path.write_bytes(b"\xff\xfe\x00bad")
+
+    with pytest.raises(DatasetError, match="UTF-8"):
+        load_search_results(path)
 
 
 def test_save_search_results_exact_json(tmp_path: Path) -> None:
