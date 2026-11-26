@@ -380,7 +380,9 @@ The subject defines the following additional requirements:
 | Documentation Recall@5 | 80% minimum |
 | Code Recall@5 | 50% minimum |
 
-Retrieval quality has been measured against the provided public datasets. Indexing and retrieval execution times should be measured on the target 42 environment when validating the final performance requirements.
+On the 42 environment, indexing the complete corpus took approximately 7 seconds for 1,969 files. Retrieval took approximately 4.3 seconds for 100 documentation questions and 5.3 seconds for 99 code questions, completing all 199 questions in approximately 9.6 seconds.
+
+All measured results are within the subject's performance constraints.
 
 ## Design Decisions
 
@@ -419,8 +421,6 @@ Questions frequently describe concepts using different words from those used in 
 Retrieval parameters and chunk sizes were tested against the provided documentation and code datasets to find a configuration that meets both Recall@5 requirements.
 
 ### Running on 42 machines
-
-The provided source corpus, Python environment and language model can consume substantial disk space%
 
 The provided source corpus, Python environment and language model can consume substantial disk space. On 42 machines, the project uses `/goinfre` for the virtual environment, package cache and Hugging Face model cache to avoid filling the home directory.
 
