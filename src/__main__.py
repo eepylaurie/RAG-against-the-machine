@@ -193,7 +193,11 @@ def search_dataset(
 
     search_results = []
 
-    for question in dataset.rag_questions:
+    for question in tqdm(
+        dataset.rag_questions,
+        desc="Searching questions",
+        unit="question",
+    ):
         chunks = bm25_index.search(question.question, k)
 
         sources = [
