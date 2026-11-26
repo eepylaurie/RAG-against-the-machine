@@ -43,7 +43,7 @@ def _clean_search_text(text: str) -> str:
 class BM25Index:
     """Search source chunks using BM25."""
 
-    def __init__(self, chunks: list[Chunk]) -> None:
+    def __init__(self, chunks: list[Chunk], b: float = 0.75) -> None:
         if not chunks:
             raise ValueError("Cannot build an index without chunks")
 
@@ -56,7 +56,10 @@ class BM25Index:
             )
             for chunk in chunks
         ]
-        self._bm25 = BM25Okapi(self._tokenized)
+        self.b = b
+        self._bm25 = BM25Okapi(
+            self._tokenized, b=b  # type: ignore[call-arg]
+        )
 
     def search(self, query: str, k: int = 5) -> list[Chunk]:
         """Return the top-k chunks relevant to a query."""
@@ -82,6 +85,7 @@ class BM25Index:
         file_path.parent.mkdir(parents=True, exist_ok=True)
 
         data = {
+            "b": self.b,
             "chunks": [
                 {
                     "file_path": chunk.file_path,
@@ -107,4 +111,4 @@ class BM25Index:
 
         chunks = [Chunk(**item) for item in data["chunks"]]
 
-        return cls(chunks)
+        return cls(chunks, b=data.get("b", 0.75))

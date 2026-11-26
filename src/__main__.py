@@ -37,14 +37,12 @@ def index(
     max_chunk_size: int = 2000,
     corpus_path: str = "data/raw",
     index_path: str = "data/processed/bm25_index.json",
+    b: float = 0.75,
 ) -> None:
     """Build and save the BM25 index from the source corpus."""
     chunks = collect_chunks(corpus_path, max_chunk_size)
-    bm25_index = BM25Index(chunks)
+    bm25_index = BM25Index(chunks, b=b)
     bm25_index.save(index_path)
-
-    print(f"Ingestion complete! Indexed {len(chunks)} chunks.")
-    print(f"Index saved to {index_path}")
 
 
 def search(

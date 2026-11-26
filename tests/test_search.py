@@ -106,6 +106,7 @@ def test_load_supports_indexes_without_search_context(tmp_path: Path) -> None:
     loaded = BM25Index.load(path)
 
     assert loaded.chunks[0].search_context == ""
+    assert loaded.b == 0.75
 
 
 def test_search_ignores_mkdocs_include_directives() -> None:
@@ -145,3 +146,34 @@ def test_search_ignores_mkdocs_include_directives() -> None:
     )
 
     assert results == [chunks[1]]
+
+
+def test_bm25_uses_custom_b_parameter() -> None:
+    chunk = Chunk(
+        file_path="example.md",
+        start=0,
+        end=12,
+        text="example text",
+    )
+
+    index = BM25Index([chunk], b=0.5)
+
+    assert index.b == 0.5
+
+
+def test_bm25_parameter_is_preserved_when_saving_and_loading(
+    tmp_path: Path,
+) -> None:
+    chunk = Chunk(
+        file_path="example.md",
+        start=0,
+        end=12,
+        text="example text",
+    )
+    index = BM25Index([chunk], b=0.5)
+    path = tmp_path / "index.json"
+
+    index.save(path)
+    loaded = BM25Index.load(path)
+
+    assert loaded.b == 0.5
