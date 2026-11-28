@@ -2,20 +2,30 @@
 
 # RAG Against the Machine
 
+![Python](https://img.shields.io/badge/Python-3.10%2B-3776AB?logo=python&logoColor=white)
+![uv](https://img.shields.io/badge/uv-package_manager-6E56CF)
+![BM25](https://img.shields.io/badge/Retrieval-BM25-555555)
+![Qwen3](https://img.shields.io/badge/LLM-Qwen3--0.6B-555555)
+![Pydantic](https://img.shields.io/badge/Validation-Pydantic-555555)
+
 ## Description
 
-RAG Against the Machine is a Retrieval-Augmented Generation (RAG) system developed as part of the 42 curriculum. Its goal is to answer questions about the [vLLM](https://github.com/vllm-project/vllm) codebase by retrieving relevant source code and documentation and using those sources to generate grounded answers.
+RAG Against the Machine is a Retrieval-Augmented Generation (RAG) system designed to answer questions about the [vLLM](https://github.com/vllm-project/vllm) codebase by retrieving relevant source code and documentation and using those sources to generate grounded answers.
 
-The project combines lexical information retrieval with a language model. Rather than asking a language model to answer questions from its internal knowledge alone, the system first searches the provided vLLM repository and supplies the most relevant passages as context.
+The project combines lexical information retrieval with a language model. Rather than relying solely on a language model's internal knowledge, the system first searches the provided vLLM repository and supplies the most relevant passages as context.
 
 The mandatory language model is [Qwen3-0.6B](https://huggingface.co/Qwen/Qwen3-0.6B).
 
-The project supports:
+### Features
+
 - Indexing Python source files and Markdown documentation.
-- Retrieving relevant source locations for individual questions or entire datasets.
-- Generating answers from retrieved context.
+- Structure-aware chunking using Python's AST and Markdown elements.
+- BM25-based retrieval of relevant source locations.
+- Searching individual questions or entire datasets.
+- Generating answers grounded in retrieved source context.
 - Evaluating retrieval quality using Recall@k.
-- Saving structured search results and answers as JSON.
+- Validating and serializing pipeline data with Pydantic.
+- Saving indexes, search results and generated answers as JSON.
 
 ## Instructions
 
@@ -114,7 +124,7 @@ Available options:
 | `--index_path` | `data/processed/bm25_index.json` | Index output path |
 | `--b` | `0.75` | BM25 document-length normalization parameter |
 
-The chunk size must not exceed 2000 characters.
+The maximum chunk size must not exceed 2,000 characters.
 
 #### 2. Search a single question
 
@@ -133,7 +143,7 @@ Run retrieval over a dataset of questions:
 ```bash
 uv run python -m src search_dataset \
     --dataset_path data/datasets/UnansweredQuestions/dataset_docs_public.json \
-    --k 10 \
+    --k 5 \
     --save_directory data/output/search_results/UnansweredQuestions
 ```
 
@@ -147,11 +157,15 @@ The project includes an `evaluate` command for local retrieval evaluation:
 
 ```bash
 uv run python -m src evaluate \
-    data/output/search_results/AnsweredQuestions/dataset_docs_public.json \
+    data/output/search_results/UnansweredQuestions/dataset_docs_public.json \
     data/datasets/AnsweredQuestions/dataset_docs_public.json
 ```
 
-It reports the number of evaluated questions, full-recall matches and mean Recall@k.
+The command reports:
+
+- The number of evaluated questions.
+- The number of questions with full recall.
+- The mean Recall@k across the evaluated questions.
 
 **Important:** The official evaluation during the defense is performed by the provided moulinette executable. The project's `evaluate` command is for development and local testing; it does not replace the official evaluator.
 
@@ -182,7 +196,7 @@ Generated answers are saved as a `StudentSearchResultsAndAnswer` JSON file.
 The expected retrieval evaluation pipeline consists of:
 
 1. Build the index.
-2. Search the dataset.
+2. Search the unanswered question dataset.
 3. Evaluate the search results using the provided moulinette.
 4. Generate answers from the saved search results.
 
@@ -193,9 +207,11 @@ uv run python -m src index --max_chunk_size 1000
 
 uv run python -m src search_dataset \
     --dataset_path data/datasets/UnansweredQuestions/dataset_docs_public.json \
-    --k 10 \
+    --k 5 \
     --save_directory data/output/search_results/UnansweredQuestions
 ```
+
+Before running the official evaluator, rename the provided platform-specific executable to `moulinette` if necessary.
 
 Run the official evaluator with the student results first and the ground-truth dataset second:
 
@@ -203,7 +219,7 @@ Run the official evaluator with the student results first and the ground-truth d
 ./moulinette evaluate_student_search_results \
     data/output/search_results/UnansweredQuestions/dataset_docs_public.json \
     data/datasets/AnsweredQuestions/dataset_docs_public.json \
-    --k 10 \
+    --k 5 \
     --max_context_length 2000
 ```
 
@@ -225,7 +241,7 @@ The application is organized into several components that form a retrieval-augme
                  vLLM Source Corpus
                          |
                          v
-                   Indexing
+                     Indexing
                          |
               +----------+----------+
               |                     |
@@ -234,7 +250,7 @@ The application is organized into several components that form a retrieval-augme
               +----------+----------+
                          |
                          v
-                  Text Chunks
+                    Text Chunks
                          |
                          v
                     BM25 Index
@@ -279,6 +295,47 @@ The application is organized into several components that form a retrieval-augme
 | `src/evaluation.py` | Calculates retrieval quality |
 | `src/__main__.py` | Exposes the application through the command-line interface |
 
+## Project Structure
+
+The repository is organized into the following main directories and files:
+
+```text
+RAG-against-the-machine/
+├── data/
+│   ├── datasets/
+│   │   ├── AnsweredQuestions/
+│   │   └── UnansweredQuestions/
+│   ├── raw/
+│   │   └── vllm-0.10.1/
+│   ├── processed/
+│   └── output/
+├── scripts/
+│   └── 42-env.sh
+├── src/
+│   ├── chunking/
+│   │   ├── chunk.py
+│   │   ├── common.py
+│   │   ├── markdown_chunker.py
+│   │   └── python_chunker.py
+│   ├── __main__.py
+│   ├── answer.py
+│   ├── dataset_io.py
+│   ├── evaluation.py
+│   ├── indexing.py
+│   ├── models.py
+│   └── search.py
+├── tests/
+├── .gitignore
+├── .flake8
+├── Makefile
+├── mypy.ini
+├── pyproject.toml
+├── uv.lock
+└── README.md
+```
+
+The `data/raw`, `data/processed` and `data/output` directories contain local corpus data, generated indexes and application outputs. Generated and bulky files are not committed to the repository.
+
 ## Chunking Strategy
 
 Python source code and Markdown documentation have different structures, so the application uses two separate chunking strategies.
@@ -294,6 +351,7 @@ The chunker uses code structure to identify meaningful boundaries instead of spl
 Markdown and text files use a structure-aware chunker.
 
 It recognizes:
+
 - Headings and document sections.
 - Fenced code blocks.
 - Paragraphs and text blocks.
@@ -303,9 +361,10 @@ Headings are used as contextual information for the content that follows them. F
 
 ### Chunk size and source positions
 
-The maximum chunk size is configurable through `--max_chunk_size` and defaults to 2000 characters.
+The maximum chunk size is configurable through `--max_chunk_size` and defaults to 2,000 characters.
 
 Each chunk retains:
+
 - Its original file path.
 - Its starting character index.
 - Its ending character index.
@@ -320,6 +379,7 @@ The index also retains relevant documentation context, including MkDocs include 
 The project uses **BM25 (Best Matching 25)**, a lexical information retrieval algorithm.
 
 BM25 ranks documents according to how relevant their terms are to a query. It considers:
+
 - Term frequency: how often a query term occurs in a document.
 - Inverse document frequency: how informative a term is across the corpus.
 - Document length normalization: how document length affects relevance.
@@ -348,6 +408,21 @@ The prompt instructs the model to base its response on the supplied sources rath
 
 The model is loaded once when processing a dataset, avoiding repeated model initialization for every question.
 
+## Data Models and Output Formats
+
+Pydantic models define the structure of the data exchanged between the pipeline stages.
+
+They are used to validate and serialize:
+
+- Input question datasets.
+- Retrieved source locations.
+- Search results.
+- Generated answers.
+
+The search command produces structured `StudentSearchResults` JSON output. The answer-generation command produces `StudentSearchResultsAndAnswer` JSON output.
+
+Source locations contain the original file path and character offsets, allowing results to be checked against the reference dataset.
+
 ## Performance Analysis
 
 ### Retrieval quality
@@ -359,15 +434,19 @@ The subject requires the following minimum Recall@5 scores:
 | Documentation questions | 80% |
 | Code questions | 50% |
 
-Measured results using a chunk size of 1000 characters and BM25 parameter `b = 0.75`:
+Measured results using a chunk size of 1,000 characters and BM25 parameter `b = 0.75`:
 
-| Dataset | Retrieved correctly | Recall@5 |
-|---|---:|---:|
-| Documentation | 83 / 100 | 83.00% |
-| Code | 71 / 99 | 71.72% |
-| Combined | 154 / 199 | 77.39% |
+| Dataset | Evaluated questions | Questions with full recall | Mean Recall@5 |
+|---|---:|---:|---:|
+| Documentation | 100 | 83 | **83.00%** |
+| Code | 99 | 71 | **71.72%** |
+| Combined | 199 | 154 | **77.39%** |
+
+*Questions with full recall* counts questions for which all reference sources were retrieved. *Mean Recall@5* is the average recall across the evaluated questions.
 
 Both documentation and code retrieval exceed their respective minimum thresholds.
+
+These are results from the project's local evaluation command. The official moulinette remains the authoritative evaluator.
 
 ### Performance constraints
 
@@ -383,6 +462,47 @@ The subject defines the following additional requirements:
 On the 42 environment, indexing the complete corpus took approximately 7 seconds for 1,969 files. Retrieval took approximately 4.3 seconds for 100 documentation questions and 5.3 seconds for 99 code questions, completing all 199 questions in approximately 9.6 seconds.
 
 All measured results are within the subject's performance constraints.
+
+## Testing
+
+The project includes a pytest test suite covering the main components of the application, including:
+
+- Chunking utilities.
+- Python and Markdown chunking.
+- Data models.
+- Dataset loading and saving.
+- Indexing and retrieval.
+- Answer generation.
+- Evaluation.
+- Command-line interface behaviour.
+
+Run the complete test suite with:
+
+```bash
+uv run pytest
+```
+
+Run tests with verbose output:
+
+```bash
+uv run pytest -v
+```
+
+### Code quality
+
+The Makefile provides commands for linting and type checking:
+
+```bash
+make lint
+```
+
+For stricter type checking:
+
+```bash
+make lint-strict
+```
+
+The project uses flake8 and mypy to check code quality and type annotations.
 
 ## Design Decisions
 
@@ -435,6 +555,7 @@ The provided source corpus, Python environment and language model can consume su
 - [Hugging Face Transformers documentation](https://huggingface.co/docs/transformers) — loading and running the language model.
 - [Qwen3-0.6B](https://huggingface.co/Qwen/Qwen3-0.6B) — model used for answer generation.
 - [Python Fire](https://github.com/google/python-fire) — command-line interface.
+- [tqdm documentation](https://tqdm.github.io/) — progress bars for dataset processing.
 - [uv documentation](https://docs.astral.sh/uv/) — Python project and dependency management.
 
 ### AI usage
